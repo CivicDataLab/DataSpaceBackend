@@ -12,8 +12,8 @@ from api.models import Dataset, ResourceChartImage
 from api.types.type_resource_chart_image import TypeResourceChartImage
 from api.utils.dataset_access import (
     ChangeDatasetPartPermission,
-    can_view_dataset,
-    viewable_datasets_q,
+    can_view_chart,
+    visible_charts_q,
 )
 from api.utils.enums import ChartStatus
 from api.utils.input_checks import blank_error, too_long_error
@@ -40,7 +40,7 @@ class ResourceChartImageInputPartial:
 
 @strawberry.type(name="Query")
 class Query:
-    # Draft datasets' images are hidden by TypeResourceChartImage.get_queryset.
+    # Images the caller may not see are hidden by TypeResourceChartImage.get_queryset.
     resource_chart_images: list[TypeResourceChartImage] = strawberry_django.field()
 
     @strawberry_django.field(pagination=True)
@@ -49,7 +49,7 @@ class Query:
     ) -> List[TypeResourceChartImage]:
         """Get all resource chart images for a dataset."""
         images = ResourceChartImage.objects.filter(dataset_id=dataset_id).filter(
-            viewable_datasets_q(info.context.user, prefix="dataset__")
+            visible_charts_q(info.context.user, "dataset__")
         )
         return [TypeResourceChartImage.from_django(image) for image in images]
 
@@ -57,7 +57,11 @@ class Query:
     def resource_chart_image(self, info: Info, image_id: uuid.UUID) -> TypeResourceChartImage:
         image = ResourceChartImage.objects.select_related("dataset").filter(id=image_id).first()
         # A hidden image gets the same answer as a missing one.
-        if not image or not image.dataset or not can_view_dataset(info.context.user, image.dataset):
+        if (
+            not image
+            or not image.dataset
+            or not can_view_chart(info.context.user, image.status, image.dataset)
+        ):
             raise ValueError(f"Resource Chart Image with ID {image_id} does not exist.")
         return TypeResourceChartImage.from_django(image)
 
