@@ -14,7 +14,7 @@ from strawberry.permission import BasePermission
 from strawberry.types import Info
 
 from api.models import Dataset
-from api.utils.enums import DatasetStatus
+from api.utils.enums import ChartStatus, DatasetStatus
 from authorization.models import DatasetPermission, OrganizationMembership
 
 logger = structlog.get_logger(__name__)
@@ -52,6 +52,15 @@ def can_view_dataset(user: Any, dataset: Dataset) -> bool:
     """Published datasets are public; otherwise any one grant is enough."""
     if dataset.status == DatasetStatus.PUBLISHED.value:
         return True
+    return can_view_dataset_drafts(user, dataset)
+
+
+def can_view_dataset_drafts(user: Any, dataset: Dataset) -> bool:
+    """Whether the caller may see the dataset's unpublished parts (draft charts).
+
+    The grants of `can_view_dataset` without "published is public": a published
+    dataset's draft and withdrawn charts stay with the people who work on it.
+    """
     if not user or not user.is_authenticated:
         return False
     if user.is_superuser or dataset.user_id == user.id:
@@ -75,6 +84,11 @@ def viewable_datasets_q(user: Any, prefix: str = "") -> Q:
         return published
     if user.is_superuser:
         return Q()
+    return published | _granted_datasets_q(user, prefix)
+
+
+def _granted_datasets_q(user: Any, prefix: str) -> Q:
+    """Datasets a signed-in, non-superuser caller has a grant on, published or not."""
     orgs = OrganizationMembership.objects.filter(user=user).filter(
         Q(role__can_view=True) | Q(role__name__in=DATASET_EDITOR_ROLE_NAMES)
     )
@@ -83,12 +97,38 @@ def viewable_datasets_q(user: Any, prefix: str = "") -> Q:
         user=user, role__can_change=True, dataset__status=DatasetStatus.DRAFT.value
     )
     return (
-        published
-        | Q(**{f"{prefix}user_id": user.id})
+        Q(**{f"{prefix}user_id": user.id})
         | Q(**{f"{prefix}organization_id__in": orgs.values("organization_id")})
         | Q(**{f"{prefix}id__in": shared.values("dataset_id")})
         | Q(**{f"{prefix}id__in": draft_editors.values("dataset_id")})
     )
+
+
+def visible_charts_q(user: Any, dataset_prefix: str) -> Q:
+    """Charts or chart images the caller may see, as a filter.
+
+    Published charts of datasets the caller may see; draft and unpublished
+    charts only for people with a grant on the dataset (`can_view_dataset_drafts`).
+    `dataset_prefix` reaches the dataset: "dataset__" for images,
+    "resource__dataset__" for built charts.
+    """
+    public = Q(status=ChartStatus.PUBLISHED.value) & Q(
+        **{f"{dataset_prefix}status": DatasetStatus.PUBLISHED.value}
+    )
+    if not user or not user.is_authenticated:
+        return public
+    if user.is_superuser:
+        return Q()
+    return public | _granted_datasets_q(user, dataset_prefix)
+
+
+def can_view_chart(user: Any, chart_status: str, dataset: Dataset) -> bool:
+    """`visible_charts_q` for one chart or chart image."""
+    if chart_status == ChartStatus.PUBLISHED.value and dataset.status == (
+        DatasetStatus.PUBLISHED.value
+    ):
+        return True
+    return can_view_dataset_drafts(user, dataset)
 
 
 def log_access_denied(

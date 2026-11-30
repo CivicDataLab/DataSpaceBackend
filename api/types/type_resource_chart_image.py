@@ -11,7 +11,7 @@ from strawberry.types import Info
 from api.models import ResourceChartImage
 from api.types.base_type import BaseType
 from api.types.type_dataset import TypeDataset
-from api.utils.dataset_access import viewable_datasets_q
+from api.utils.dataset_access import visible_charts_q
 from api.utils.enums import ChartStatus
 
 
@@ -38,5 +38,5 @@ class TypeResourceChartImage(BaseType):
 
     @classmethod
     def get_queryset(cls, queryset: QuerySet, info: Info, **kwargs: Any) -> QuerySet:
-        """Only images of datasets the caller may see."""
-        return queryset.filter(viewable_datasets_q(info.context.user, prefix="dataset__"))
+        """Only images the caller may see: drafts only for people working on the dataset."""
+        return queryset.filter(visible_charts_q(info.context.user, "dataset__"))
