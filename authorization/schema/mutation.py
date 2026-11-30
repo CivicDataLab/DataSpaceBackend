@@ -154,36 +154,29 @@ class Mutation:
         except Role.DoesNotExist:
             raise DjangoValidationError(f"Role with ID {input.role_id} does not exist.")
 
-    @strawberry.mutation
+    # Organisation admins only, like adding and removing members: checking the
+    # role's can_change flag let editors make themselves or anyone else admin.
+    @strawberry.mutation(permission_classes=[IsAuthenticated, HasOrganizationAdminRole])
     def assign_organization_role(
         self, info: Info, input: AssignOrganizationRoleInput
     ) -> SuccessResponse:
-        """
-        Assign a role to a user for an organization.
-        """
-        # Check if the current user has permission to assign roles
-        current_user = info.context.user
+        """Change a member's role in the organisation; never the caller's own."""
         organization = info.context.context.get("organization")
-        if not current_user.is_superuser:
-            try:
-                membership = OrganizationMembership.objects.get(
-                    user=current_user, organization=organization
-                )
-                if not membership.role.can_change:
-                    return SuccessResponse(
-                        success=False,
-                        message="You don't have permission to assign roles in this organization",
-                    )
-            except OrganizationMembership.DoesNotExist:
-                return SuccessResponse(
-                    success=False, message="You are not a member of this organization"
-                )
+        if organization is None:
+            raise ValueError("Organization not found.")
+        # Compare numbers, not text: "07" would otherwise get past the own-role check.
+        try:
+            user_id, role_id = int(input.user_id), int(input.role_id)
+        except (TypeError, ValueError):
+            raise ValueError("Unknown user or role.")
+        if user_id == info.context.user.pk:
+            raise ValueError("You cannot change your own role.")
 
         # Assign the role
         result = AuthorizationService.assign_user_to_organization(
-            user_id=input.user_id,
+            user_id=user_id,
             organization=organization,
-            role_id=input.role_id,
+            role_id=role_id,
         )
 
         if result:
