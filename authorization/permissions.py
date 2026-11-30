@@ -149,6 +149,20 @@ class IsAuthenticated(BasePermission):
         return request.user.is_authenticated  # type: ignore[no-any-return]
 
 
+class IsSuperuser(BasePermission):
+    """Platform-wide records (sectors, SDGs, metadata fields, dataspaces): superusers only.
+
+    Every organisation's datasets, use cases and filters use them, so no
+    organisation role is enough to change them.
+    """
+
+    message = "You don't have permission to perform this action."
+
+    def has_permission(self, source: Any, info: Info, **kwargs: Any) -> bool:
+        user = info.context.user
+        return bool(user.is_authenticated and user.is_superuser)
+
+
 class IsOrganizationMemberGraphQL(BasePermission):  # type: ignore[misc]
     """
     Permission class to check if a user is a member of the organization
