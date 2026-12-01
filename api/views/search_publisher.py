@@ -9,10 +9,17 @@ from rest_framework.response import Response
 
 from api.utils.search_pagination import PaginationError, parse_pagination
 from api.utils.telemetry_utils import trace_method, track_metrics
+from api.utils.user_privacy import public_login_name
 from api.views.paginated_elastic_view import PaginatedElasticSearchAPIView
 from search.documents import OrganizationPublisherDocument, UserPublisherDocument
 
 logger = structlog.get_logger(__name__)
+
+
+def _field(obj: Any, name: str) -> str:
+    """A field of a search hit or a plain dict, "" when missing."""
+    value = obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+    return str(value or "")
 
 
 class PublisherDocumentSerializer(serializers.Serializer):
@@ -45,14 +52,18 @@ class PublisherDocumentSerializer(serializers.Serializer):
     # User specific fields
     bio = serializers.CharField(required=False)
     profile_picture = serializers.CharField(required=False)
-    username = serializers.CharField(required=False)
-    email = serializers.CharField(required=False)
+    # Public results: no email address, and no login name that is one
+    # (documents indexed before this still hold them until the next populate).
+    username = serializers.SerializerMethodField()
     first_name = serializers.CharField(required=False)
     last_name = serializers.CharField(required=False)
     full_name = serializers.CharField(required=False)
 
     # Search fields
     sectors = serializers.ListField(required=False)
+
+    def get_username(self, obj: Any) -> str:
+        return public_login_name(_field(obj, "username"))
 
 
 class SearchPublisher(PaginatedElasticSearchAPIView):
@@ -111,9 +122,9 @@ class SearchPublisher(PaginatedElasticSearchAPIView):
             ESQ(
                 "multi_match",
                 query=query,
+                # Not username/email: searching an address would tell whether it
+                # has an account.
                 fields=[
-                    "username",
-                    "email",
                     "location",
                     "organization_types",
                     "first_name",

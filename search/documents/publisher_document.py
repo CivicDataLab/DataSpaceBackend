@@ -4,6 +4,7 @@ from django_elasticsearch_dsl import Document, Index, KeywordField, fields
 
 from api.models import Dataset, Organization, Sector, UseCase
 from api.utils.enums import DatasetStatus, UseCaseStatus
+from api.utils.user_privacy import public_display_name, public_login_name
 from authorization.models import User
 from DataSpace import settings
 from search.documents.analysers import html_strip, ngram_analyser
@@ -133,7 +134,17 @@ class PublisherDocument(Document):
             elif last_name:
                 return last_name
             else:
-                return getattr(instance, "username", "")
+                return public_display_name(getattr(instance, "username", ""))
+        return ""
+
+    def prepare_username(self, instance: Union[Organization, User]) -> str:
+        """Login name, unless it is an email address (search results are public)."""
+        if isinstance(instance, User):
+            return public_login_name(getattr(instance, "username", ""))
+        return ""
+
+    def prepare_email(self, instance: Union[Organization, User]) -> str:
+        """Users' email addresses are not indexed: search results are public."""
         return ""
 
     def prepare_published_datasets_count(self, instance: Union[Organization, User]) -> int:

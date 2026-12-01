@@ -27,6 +27,7 @@ from api.utils.enums import (
     UseCaseStatus,
 )
 from api.utils.qs_utils import StatusCount
+from api.utils.user_privacy import SHOW_PRIVATE
 from authorization.permissions import _user_manages_publication
 from authorization.types import TypeUser
 
@@ -181,7 +182,12 @@ class TypePublication(BaseType):
         instance = cast(Publication, self)
         users = list(instance.contributors.all())
         if _caller_can_change(info, instance):
-            return TypeUser.from_django_list(users)
+            shown_all = []
+            for user in users:
+                shown = copy.copy(user)  # the mark must not reach this row elsewhere
+                setattr(shown, SHOW_PRIVATE, True)
+                shown_all.append(shown)
+            return TypeUser.from_django_list(shown_all)
         hidden = []
         for user in users:
             shown = copy.copy(user)  # never saved; leaves the prefetched row as is
