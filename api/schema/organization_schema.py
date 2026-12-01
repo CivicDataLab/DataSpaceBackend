@@ -268,7 +268,7 @@ class Mutation:
                     user_org = OrganizationMembership.objects.get(
                         user=user, organization=organization
                     )
-                    if user_org.role != "admin":
+                    if user_org.role.name != "admin":
                         raise ValueError(
                             "You don't have permission to delete this organization"
                         )
