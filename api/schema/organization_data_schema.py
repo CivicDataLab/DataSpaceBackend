@@ -5,7 +5,6 @@ from typing import List, Optional
 import strawberry
 import strawberry_django
 import structlog
-from django.db.models import Q
 from strawberry.types import Info
 
 from api.models import Dataset, Organization, Sector, UseCase
@@ -13,9 +12,13 @@ from api.types.type_dataset import TypeDataset
 from api.types.type_organization import TypeOrganization
 from api.types.type_sector import TypeSector
 from api.types.type_usecase import TypeUseCase
-from api.utils.enums import DatasetStatus, UseCaseStatus
+from api.utils.enums import DatasetStatus
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.organization_access import can_list_organization
+from api.utils.organization_contributions import (
+    contributed_sectors,
+    published_use_cases,
+)
 from authorization.models import OrganizationMembership, User
 from authorization.permissions import IsAuthenticated, IsOrganizationMemberGraphQL
 from authorization.types import TypeUser
@@ -67,16 +70,7 @@ class Query:
         Returns a list of use cases that have been published by the specified organization.
         """
         try:
-            # Get published use cases for this organization
-            queryset = UseCase.objects.filter(
-                (
-                    Q(organization__id=organization_id)
-                    | Q(
-                        usecaseorganizationrelationship__organization_id=organization_id
-                    )
-                ),
-                status=UseCaseStatus.PUBLISHED.value,
-            ).distinct()
+            queryset = published_use_cases(organization_id)
             return TypeUseCase.from_django_list(queryset)
         except UseCase.DoesNotExist:
             logger.warning(f"No use cases found for organization {organization_id}")
@@ -100,28 +94,8 @@ class Query:
         Returns a list of unique sectors from all datasets and use cases published by the specified organization.
         """
         try:
-            # Get sectors from published datasets
-            dataset_sectors = Sector.objects.filter(
-                datasets__organization_id=organization_id,
-                datasets__status=DatasetStatus.PUBLISHED.value,
-            ).distinct()
-
-            # Get sectors from published use cases
-            usecase_sectors = Sector.objects.filter(
-                usecases__usecaseorganizationrelationship__organization_id=organization_id,
-                usecases__status=UseCaseStatus.PUBLISHED.value,
-            ).distinct()
-
-            # Combine and deduplicate sectors
-            sector_ids = set(dataset_sectors.values_list("id", flat=True))
-            sector_ids.update(usecase_sectors.values_list("id", flat=True))
-
-            if not sector_ids:
-                return []
-
-            # Get all sectors by their IDs
-            queryset = Sector.objects.filter(id__in=sector_ids)
-            return TypeSector.from_django_list(queryset)
+            # Includes use cases the organisation owns, not only partner/supporter links.
+            return TypeSector.from_django_list(contributed_sectors(organization_id))
         except Sector.DoesNotExist:
             logger.warning(f"No sectors found for organization {organization_id}")
             return []
