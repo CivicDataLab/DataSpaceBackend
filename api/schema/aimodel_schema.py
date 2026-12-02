@@ -39,6 +39,7 @@ from api.utils.aimodel_access import can_view_ai_model, published_ai_models
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import (
     API_TIMEOUT_RANGE,
+    blank_error,
     range_error,
     url_error,
     whitespace_error,
@@ -338,6 +339,20 @@ def _check_input(*messages: Optional[str]) -> None:
     for message in messages:
         if message:
             raise DjangoValidationError(message)
+
+
+def _duplicate_version_error(
+    model: AIModel, label: str, exclude_id: Optional[int] = None
+) -> Optional[str]:
+    """Message when another version of `model` has `label`.
+
+    Checked before saving: the unique rule's own error names no field, so the client
+    got no message for it (#349).
+    """
+    others = AIModelVersion.objects.filter(ai_model=model, version=label)
+    if exclude_id is not None:
+        others = others.exclude(id=exclude_id)
+    return f"Version {label} already exists for this model." if others.exists() else None
 
 
 def _provider_checks(endpoint_url: Optional[str], timeout_seconds: Optional[int]) -> None:
@@ -925,12 +940,17 @@ class Mutation:
                     "You don't have permission to add versions to this model."
                 )
 
-        _check_input(range_error(input.max_tokens, "Max tokens", 1))
+        label = input.version.strip()
+        _check_input(
+            None if label else "Version cannot be blank.",
+            _duplicate_version_error(model, label),
+            range_error(input.max_tokens, "Max tokens", 1),
+        )
 
         # Create the version
         version = AIModelVersion.objects.create(
             ai_model=model,
-            version=input.version,
+            version=label,
             version_notes=input.version_notes or "",
             lifecycle_stage=input.lifecycle_stage.value if input.lifecycle_stage else "DEVELOPMENT",  # type: ignore[attr-defined]
             supports_streaming=input.supports_streaming,
@@ -985,7 +1005,12 @@ class Mutation:
 
         # Update fields
         if input.version is not None:
-            version.version = input.version
+            label = input.version.strip()
+            _check_input(
+                blank_error(label, version.version, "Version"),
+                _duplicate_version_error(model, label, exclude_id=version.id),
+            )
+            version.version = label
         if input.version_notes is not None:
             version.version_notes = input.version_notes
         if input.lifecycle_stage is not None:
