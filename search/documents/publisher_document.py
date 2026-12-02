@@ -311,19 +311,18 @@ class PublisherDocument(Document):
         self,
         related_instance: Union[Dataset, UseCase],
     ) -> Optional[List[Union[Organization, User]]]:
-        """Get Publisher instances from related models."""
+        """Publishers of this document's own model (organization or user) to re-index.
+
+        The library writes whatever this returns into the calling document's index,
+        so returning both kinds put users in the organization index and organizations
+        in the user index: publisher search listed them twice (DataSpaceBackend#352).
+        """
         publishers: List[Union[Organization, User]] = []
 
-        if isinstance(related_instance, Dataset):
-            if related_instance.organization:
-                publishers.append(related_instance.organization)
-            if related_instance.user:
-                publishers.append(related_instance.user)
-        elif isinstance(related_instance, UseCase):
-            if related_instance.organization:
-                publishers.append(related_instance.organization)
-            if related_instance.user:
-                publishers.append(related_instance.user)
+        if isinstance(related_instance, (Dataset, UseCase)):
+            for publisher in (related_instance.organization, related_instance.user):
+                if isinstance(publisher, self.django.model):
+                    publishers.append(publisher)
 
         return publishers if publishers else None
 
