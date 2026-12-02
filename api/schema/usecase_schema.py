@@ -9,7 +9,7 @@ from typing import List, Optional
 
 import strawberry
 import strawberry_django
-from django.db import models
+from django.db import models, transaction
 from django.db.models import QuerySet
 from strawberry import auto
 from strawberry.file_uploads import Upload
@@ -22,6 +22,7 @@ from api.models import (
     Geography,
     Metadata,
     Organization,
+    Publication,
     Sector,
     Tag,
     UseCase,
@@ -54,6 +55,7 @@ from api.utils.enums import (
     UseCaseStatus,
 )
 from api.utils.graphql_telemetry import trace_resolver
+from api.utils.id_lookup import require_all
 from api.utils.input_checks import date_order_error, url_error
 from api.utils.organization_access import can_list_organization
 from api.utils.owned_item_access import find_visible
@@ -623,7 +625,6 @@ class Mutation:
     ) -> TypeUseCase:
         """Update the datasets of a use case."""
         try:
-            datasets = Dataset.objects.filter(id__in=dataset_ids)
             use_case = UseCase.objects.get(id=use_case_id)
         except UseCase.DoesNotExist:
             raise ValueError(f"Use Case with ID {use_case_id} doesn't exist")
@@ -631,6 +632,7 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
+        datasets = require_all(Dataset.objects.all(), dataset_ids, "dataset")
         use_case.datasets.set(datasets)
         use_case.save()
         return TypeUseCase.from_django(use_case)
@@ -704,7 +706,8 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
-        # Attach only the published resources among the given ids.
+        # Every id must exist; drafts among them are still left out on purpose.
+        require_all(Publication.objects.all(), publication_ids, "publication")
         use_case.publications.set(published_publications(publication_ids))
         use_case.save()
         return TypeUseCase.from_django(use_case)
@@ -848,7 +851,6 @@ class Mutation:
     ) -> TypeUseCase:
         """Update the contributors of a use case."""
         try:
-            users = User.objects.filter(id__in=user_ids)
             use_case = UseCase.objects.get(id=use_case_id)
         except UseCase.DoesNotExist:
             raise ValueError(f"Use Case with ID {use_case_id} doesn't exist")
@@ -856,6 +858,7 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
+        users = require_all(User.objects.all(), user_ids, "user")
         use_case.contributors.set(users)
         use_case.save()
         return TypeUseCase.from_django(use_case)
@@ -1020,25 +1023,27 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
-        # Clear existing relationships
-        UseCaseOrganizationRelationship.objects.filter(usecase=use_case).delete()
+        # Look up every id before removing anything, so a wrong id changes nothing.
+        supporter_orgs = require_all(
+            Organization.objects.all(), supporter_organization_ids, "organization"
+        )
+        partner_orgs = require_all(
+            Organization.objects.all(), partner_organization_ids, "organization"
+        )
 
-        # Add supporter organizations
-        supporter_orgs = Organization.objects.filter(id__in=supporter_organization_ids)
-        for org in supporter_orgs:
-            UseCaseOrganizationRelationship.objects.create(
-                usecase=use_case,
-                organization=org,
-                relationship_type=OrganizationRelationshipType.SUPPORTER,
-            )
-
-        # Add partner organizations
-        partner_orgs = Organization.objects.filter(id__in=partner_organization_ids)
-        for org in partner_orgs:
-            UseCaseOrganizationRelationship.objects.create(
-                usecase=use_case,
-                organization=org,
-                relationship_type=OrganizationRelationshipType.PARTNER,
-            )
+        with transaction.atomic():
+            UseCaseOrganizationRelationship.objects.filter(usecase=use_case).delete()
+            for org in supporter_orgs:
+                UseCaseOrganizationRelationship.objects.create(
+                    usecase=use_case,
+                    organization=org,
+                    relationship_type=OrganizationRelationshipType.SUPPORTER,
+                )
+            for org in partner_orgs:
+                UseCaseOrganizationRelationship.objects.create(
+                    usecase=use_case,
+                    organization=org,
+                    relationship_type=OrganizationRelationshipType.PARTNER,
+                )
 
         return TypeUseCase.from_django(use_case)

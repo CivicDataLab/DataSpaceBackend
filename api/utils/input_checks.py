@@ -14,6 +14,7 @@ from django.core.validators import URLValidator
 from django.db.models import Model
 
 API_TIMEOUT_RANGE = (1, 600)
+MAX_RETRIES_RANGE = (0, 10)
 
 
 def too_long_error(

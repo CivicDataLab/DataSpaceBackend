@@ -4,6 +4,7 @@ from django_elasticsearch_dsl import Document, Index, KeywordField, fields
 
 from api.models import Dataset, Organization, Sector, UseCase
 from api.utils.enums import DatasetStatus, UseCaseStatus
+from api.utils.organization_contributions import published_use_cases
 from api.utils.user_privacy import public_display_name, public_login_name
 from authorization.models import User
 from DataSpace import settings
@@ -165,16 +166,7 @@ class PublisherDocument(Document):
         """Get count of published use cases."""
         try:
             if isinstance(instance, Organization):
-                from django.db.models import Q
-
-                use_cases = UseCase.objects.filter(
-                    (
-                        Q(organization__id=instance.id)
-                        | Q(usecaseorganizationrelationship__organization_id=instance.id)
-                    ),
-                    status=UseCaseStatus.PUBLISHED.value,
-                ).distinct()
-                return use_cases.count()
+                return published_use_cases(instance.id).count()
             else:  # User
                 return UseCase.objects.filter(
                     user_id=instance.id, status=UseCaseStatus.PUBLISHED.value
@@ -209,12 +201,9 @@ class PublisherDocument(Document):
                     .distinct()
                 )
 
-                # Get sectors from published use cases
+                # Use cases it owns as well as partner/supporter links (#346)
                 usecase_sectors = (
-                    Sector.objects.filter(
-                        usecases__usecaseorganizationrelationship__organization_id=instance.id,
-                        usecases__status=UseCaseStatus.PUBLISHED.value,
-                    )
+                    Sector.objects.filter(usecases__in=published_use_cases(instance.id))
                     .values_list("id", flat=True)
                     .distinct()
                 )
@@ -259,10 +248,9 @@ class PublisherDocument(Document):
                     datasets__status=DatasetStatus.PUBLISHED.value,
                 ).distinct()
 
-                # Get sectors from published use cases
+                # Use cases it owns as well as partner/supporter links (#346)
                 usecase_sectors = Sector.objects.filter(
-                    usecases__usecaseorganizationrelationship__organization_id=instance.id,
-                    usecases__status=UseCaseStatus.PUBLISHED.value,
+                    usecases__in=published_use_cases(instance.id)
                 ).distinct()
             else:  # User
                 # Get sectors from published datasets
@@ -311,19 +299,18 @@ class PublisherDocument(Document):
         self,
         related_instance: Union[Dataset, UseCase],
     ) -> Optional[List[Union[Organization, User]]]:
-        """Get Publisher instances from related models."""
+        """Publishers of this document's own model (organization or user) to re-index.
+
+        The library writes whatever this returns into the calling document's index,
+        so returning both kinds put users in the organization index and organizations
+        in the user index: publisher search listed them twice (DataSpaceBackend#352).
+        """
         publishers: List[Union[Organization, User]] = []
 
-        if isinstance(related_instance, Dataset):
-            if related_instance.organization:
-                publishers.append(related_instance.organization)
-            if related_instance.user:
-                publishers.append(related_instance.user)
-        elif isinstance(related_instance, UseCase):
-            if related_instance.organization:
-                publishers.append(related_instance.organization)
-            if related_instance.user:
-                publishers.append(related_instance.user)
+        if isinstance(related_instance, (Dataset, UseCase)):
+            for publisher in (related_instance.organization, related_instance.user):
+                if isinstance(publisher, self.django.model):
+                    publishers.append(publisher)
 
         return publishers if publishers else None
 
