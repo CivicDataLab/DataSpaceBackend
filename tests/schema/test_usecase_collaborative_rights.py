@@ -408,6 +408,9 @@ def reads(w, module, item):
 
 @pytest.fixture
 def linked(w):
+    # Published, so these tests see the container's rules only: a linked draft
+    # dataset is hidden from outsiders on its own (GHSA-g2vp, test_linked_drafts.py)
+    Dataset.objects.filter(pk=w.dataset.pk).update(status="PUBLISHED")
     for item in (w.usecase, w.collaborative):
         item.datasets.add(w.dataset)
     UseCaseDashboard.objects.create(name="d", link="https://x.org", usecase=w.usecase)

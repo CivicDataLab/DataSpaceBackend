@@ -31,6 +31,7 @@ from api.utils.enums import (
     OrganizationRelationshipType,
     PublicationStatus,
 )
+from api.utils.linked_items import shown_datasets, shown_use_cases, viewer
 from api.utils.qs_utils import StatusCount
 from authorization.types import TypeUser
 
@@ -94,11 +95,12 @@ class TypeCollaborative(BaseType):
             return []
 
     @strawberry.field(description="Get datasets associated with this collaborative.")
-    def datasets(self) -> Optional[List["TypeDataset"]]:
-        """Get datasets associated with this collaborative."""
+    def datasets(self, info: Info) -> Optional[List["TypeDataset"]]:
+        """Get datasets associated with this collaborative that the reader may see."""
         try:
-            # Return raw Django objects and let Strawberry handle conversion
-            queryset = self.datasets.all().order_by("-modified")  # type: ignore
+            queryset = shown_datasets(self.datasets, viewer(info)).order_by(  # type: ignore
+                "-modified"
+            )
             if not queryset.exists():
                 return []
             return TypeDataset.from_django_list(queryset)
@@ -118,10 +120,12 @@ class TypeCollaborative(BaseType):
             return []
 
     @strawberry.field(description="Get use cases associated with this collaborative.")
-    def use_cases(self) -> Optional[List["TypeUseCase"]]:
-        """Get use cases associated with this collaborative."""
+    def use_cases(self, info: Info) -> Optional[List["TypeUseCase"]]:
+        """Get use cases associated with this collaborative that the reader may see."""
         try:
-            queryset = self.use_cases.all().order_by("-modified")  # type: ignore
+            queryset = shown_use_cases(self.use_cases, viewer(info)).order_by(  # type: ignore
+                "-modified"
+            )
             if not queryset.exists():
                 return []
             return TypeUseCase.from_django_list(queryset)
@@ -132,7 +136,7 @@ class TypeCollaborative(BaseType):
     def dataset_count(self: "TypeCollaborative", info: Info) -> int:
         """Get the count of datasets associated with this collaborative."""
         try:
-            return self.datasets.count()  # type: ignore
+            return shown_datasets(self.datasets, viewer(info)).count()  # type: ignore
         except Exception:
             return 0
 
@@ -140,15 +144,16 @@ class TypeCollaborative(BaseType):
     def use_case_count(self: "TypeCollaborative", info: Info) -> int:
         """Get the count of use cases associated with this collaborative."""
         try:
-            return self.use_cases.count()  # type: ignore
+            return shown_use_cases(self.use_cases, viewer(info)).count()  # type: ignore
         except Exception:
             return 0
 
     @strawberry.field(description="Get publishers associated with this collaborative.")
-    def publishers(self) -> Optional[List["TypeOrganization"]]:
+    def publishers(self, info: Info) -> Optional[List["TypeOrganization"]]:
         """Get publishers associated with this collaborative."""
         try:
-            queryset = Organization.objects.filter(datasets__in=self.datasets.all()).distinct()  # type: ignore
+            datasets = shown_datasets(self.datasets, viewer(info))  # type: ignore
+            queryset = Organization.objects.filter(datasets__in=datasets).distinct()
             if not queryset.exists():
                 return []
             return TypeOrganization.from_django_list(queryset)

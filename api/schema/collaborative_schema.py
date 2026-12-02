@@ -55,6 +55,13 @@ from api.utils.enums import CollaborativeStatus, OrganizationRelationshipType
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.id_lookup import require_all
 from api.utils.input_checks import date_order_error
+from api.utils.linked_items import (
+    find_linkable_dataset,
+    hidden_links,
+    viewable_datasets,
+    viewable_use_cases,
+    viewer,
+)
 from api.utils.organization_access import can_list_organization
 from api.utils.owned_item_access import can_view_item, find_visible
 from api.utils.public_links import parse_public_id
@@ -288,7 +295,7 @@ class Query:
         """Get datasets by collaborative."""
         if find_visible(Collaborative, collaborative_id, info.context.user) is None:
             return []
-        queryset = Dataset.objects.filter(collaborative__id=collaborative_id)
+        queryset = viewable_datasets(viewer(info)).filter(collaborative__id=collaborative_id)
         return TypeDataset.from_django_list(queryset)
 
     @strawberry_django.field
@@ -587,9 +594,9 @@ class Mutation:
         self, info: Info, collaborative_id: str, dataset_id: uuid.UUID
     ) -> TypeCollaborative:
         """Add a dataset to a collaborative."""
-        try:
-            dataset = Dataset.objects.get(id=dataset_id)
-        except Dataset.DoesNotExist:
+        # A dataset the caller may not see answers like a missing one (GHSA-g2vp)
+        dataset = find_linkable_dataset(viewer(info), dataset_id)
+        if dataset is None:
             raise ValueError(f"Dataset with ID {dataset_id} does not exist.")
 
         try:
@@ -611,9 +618,9 @@ class Mutation:
         self, info: Info, collaborative_id: str, usecase_id: str
     ) -> TypeCollaborative:
         """Add a usecase to a collaborative."""
-        try:
-            usecase = UseCase.objects.get(id=usecase_id)
-        except UseCase.DoesNotExist:
+        # A use case the caller may not see answers like a missing one (GHSA-g2vp)
+        usecase = find_visible(UseCase, usecase_id, viewer(info))
+        if usecase is None:
             raise ValueError(f"UseCase with ID {usecase_id} does not exist.")
 
         try:
@@ -691,8 +698,9 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
-        datasets = require_all(Dataset.objects.all(), dataset_ids, "dataset")
-        collaborative.datasets.set(datasets)
+        visible = viewable_datasets(viewer(info))
+        datasets = require_all(visible, dataset_ids, "dataset")
+        collaborative.datasets.set(datasets + hidden_links(collaborative.datasets, visible))
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
 
@@ -790,8 +798,9 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
-        use_cases = require_all(UseCase.objects.all(), use_case_ids, "use case")
-        collaborative.use_cases.set(use_cases)
+        visible = viewable_use_cases(viewer(info))
+        use_cases = require_all(visible, use_case_ids, "use case")
+        collaborative.use_cases.set(use_cases + hidden_links(collaborative.use_cases, visible))
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
 
