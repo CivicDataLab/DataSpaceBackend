@@ -163,8 +163,20 @@ async def generate_dynamic_chart(request: HttpRequest, resource_id: uuid.UUID) -
         except Resource.DoesNotExist:
             return JsonResponse({"error": "Resource not found"}, status=404)
 
+        try:
+            request_details = json.loads(request.body)
+        except json.JSONDecodeError:
+            return JsonResponse({"error": "Request body must be valid JSON"}, status=400)
+        if not isinstance(request_details, dict):
+            return JsonResponse({"error": "Request body must be a JSON object"}, status=400)
+
         # Validate and process chart details
-        chart_details = await create_chart_details(json.loads(request.body), resource)
+        try:
+            chart_details = await create_chart_details(request_details, resource)
+        except ResourceSchema.DoesNotExist:
+            return JsonResponse({"error": "A requested column is not in the resource"}, status=400)
+        except (KeyError, TypeError, AttributeError):
+            return JsonResponse({"error": "Malformed chart options"}, status=400)
         if isinstance(chart_details, JsonResponse):
             return chart_details
 
