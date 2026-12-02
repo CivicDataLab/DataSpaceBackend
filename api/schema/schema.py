@@ -11,8 +11,8 @@ import api.schema.access_model_schema
 import api.schema.aimodel_schema
 import api.schema.collaborative_schema
 import api.schema.dataset_schema
-import api.schema.event_schema
 import api.schema.dataspace_schema
+import api.schema.event_schema
 import api.schema.geography_schema
 import api.schema.metadata_schema
 import api.schema.organization_data_schema
@@ -35,6 +35,7 @@ from api.types.type_metadata import TypeMetadata
 from api.types.type_resource import TypeResource
 from api.utils.dataset_access import viewable_datasets_q
 from api.utils.graphql_error_extension import ErrorFormatterExtension
+from api.utils.graphql_limits import graphql_limit_extensions
 from api.utils.graphql_telemetry import TelemetryExtension, trace_resolver
 from authorization.graphql import Mutation as AuthMutation
 from authorization.graphql import Query as AuthQuery
@@ -130,6 +131,7 @@ schema = strawberry.Schema(
     query=Query,
     mutation=Mutation,
     extensions=[
+        *graphql_limit_extensions(),
         DjangoOptimizerExtension,
         TelemetryExtension,
         ErrorFormatterExtension,
