@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Union
 from django_elasticsearch_dsl import Document, Index, KeywordField, fields
 
 from api.models import (
+    SDG,
     Collaborative,
     CollaborativeMetadata,
     CollaborativeOrganizationRelationship,
@@ -14,6 +15,7 @@ from api.models import (
     UseCase,
 )
 from api.utils.enums import CollaborativeStatus
+from api.utils.linked_items import shown_datasets, shown_use_cases
 from authorization.models import User
 from DataSpace import settings
 from search.documents.analysers import html_strip, ngram_analyser, title_subfields
@@ -32,6 +34,8 @@ INDEX.settings(number_of_shards=1, number_of_replicas=0)
 class CollaborativeDocument(Document):
     """Elasticsearch document for Collaborative model."""
 
+    public_id = fields.KeywordField()
+    url_slug = fields.KeywordField(attr="url_slug")
     metadata = fields.NestedField(
         properties={
             "value": KeywordField(multi=True),
@@ -89,6 +93,9 @@ class CollaborativeDocument(Document):
         },
         multi=True,
     )
+
+    # SDG codes ("SDG1" to "SDG17"), matched exactly by the sdgs search filter and facet
+    sdgs = fields.KeywordField(attr="sdgs_indexing", multi=True)
 
     geographies = fields.TextField(
         attr="geographies_indexing",
@@ -169,7 +176,8 @@ class CollaborativeDocument(Document):
 
     def prepare_datasets(self, instance: Collaborative) -> List[Dict[str, str]]:
         datasets_data: List[Dict[str, str]] = []
-        for dataset in instance.datasets.all():
+        # Search results are public: never carry a linked draft (GHSA-g2vp)
+        for dataset in shown_datasets(instance.datasets, None):
             datasets_data.append(
                 {
                     "title": dataset.title or "",  # type: ignore[attr-defined]
@@ -181,7 +189,7 @@ class CollaborativeDocument(Document):
 
     def prepare_use_cases(self, instance: Collaborative) -> List[Dict[str, str]]:
         use_cases_data: List[Dict[str, str]] = []
-        for use_case in instance.use_cases.all():
+        for use_case in shown_use_cases(instance.use_cases, None):
             use_cases_data.append(
                 {
                     "title": use_case.title or "",  # type: ignore[attr-defined]
@@ -242,16 +250,16 @@ class CollaborativeDocument(Document):
 
     def prepare_logo(self, instance: Collaborative) -> str:
         if instance.logo:
-            return str(instance.logo.path.replace("/code/files/", ""))
+            return str(instance.logo.url)
         return ""
 
     def prepare_cover_image(self, instance: Collaborative) -> str:
         if instance.cover_image:
-            return str(instance.cover_image.path.replace("/code/files/", ""))
+            return str(instance.cover_image.url)
         return ""
 
     def prepare_dataset_count(self, instance: Collaborative) -> int:
-        return instance.datasets.count()
+        return shown_datasets(instance.datasets, None).count()
 
     def should_index_object(self, obj: Collaborative) -> bool:
         return obj.status == CollaborativeStatus.PUBLISHED
@@ -283,6 +291,7 @@ class CollaborativeDocument(Document):
             Organization,
             User,
             Geography,
+            SDG,
         ],
     ) -> Optional[Union[Collaborative, List[Collaborative]]]:
         if isinstance(related_instance, Dataset):
@@ -306,6 +315,8 @@ class CollaborativeDocument(Document):
             return owned + contributed
         if isinstance(related_instance, Geography):
             return list(related_instance.collaboratives.all())
+        if isinstance(related_instance, SDG):
+            return list(related_instance.collaboratives.all())
         return None
 
     class Django:
@@ -326,4 +337,5 @@ class CollaborativeDocument(Document):
             Organization,
             User,
             Geography,
+            SDG,
         ]

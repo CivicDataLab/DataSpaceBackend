@@ -150,7 +150,11 @@ class KeycloakManager:
             # is not available to this client.
             try:
                 user_info = self.keycloak_openid.userinfo(token)
-                return user_info
+                if isinstance(user_info, bytes):
+                    import json
+
+                    user_info = json.loads(user_info.decode("utf-8"))
+                return user_info  # type: ignore[return-value]
             except KeycloakError as userinfo_error:
                 # If userinfo fails (e.g., 403), extract user info from token introspection
                 logger.warning(
@@ -423,8 +427,11 @@ class KeycloakManager:
                     "keycloak_id": keycloak_id,
                     "username": username,
                     "email": email,
-                    "first_name": user_info.get("given_name", "") or user.first_name,
-                    "last_name": user_info.get("family_name", "") or user.last_name,
+                    # Names come from Keycloak only while ours are empty. A token
+                    # keeps the name it was issued with, so copying it on every
+                    # request undid profile edits made since (#343).
+                    "first_name": user.first_name or user_info.get("given_name", ""),
+                    "last_name": user.last_name or user_info.get("family_name", ""),
                     "is_active": True,
                     "is_staff": "admin" in roles,
                     "is_superuser": "admin" in roles,

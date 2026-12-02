@@ -8,6 +8,7 @@ from strawberry_django.pagination import OffsetPaginationInput
 
 from api.models import SDG
 from api.types.type_sdg import SDGFilter, SDGOrder, TypeSDG
+from authorization.permissions import IsAuthenticated, IsSuperuser
 
 
 @strawberry.input
@@ -71,7 +72,9 @@ class Query:
 
 @strawberry.type
 class Mutation:
-    @strawberry_django.mutation(handle_django_errors=True)
+    @strawberry_django.mutation(
+        handle_django_errors=True, permission_classes=[IsAuthenticated, IsSuperuser]
+    )
     def create_sdg(self, info: Info, input: SDGInput) -> TypeSDG:
         """Create a new SDG."""
         sdg = SDG(
@@ -82,7 +85,9 @@ class Mutation:
         sdg.save()
         return TypeSDG.from_django(sdg)
 
-    @strawberry_django.mutation(handle_django_errors=True)
+    @strawberry_django.mutation(
+        handle_django_errors=True, permission_classes=[IsAuthenticated, IsSuperuser]
+    )
     def update_sdg(self, info: Info, input: SDGInputPartial) -> Optional[TypeSDG]:
         """Update an existing SDG."""
         try:
@@ -103,7 +108,9 @@ class Mutation:
         except SDG.DoesNotExist:
             raise ValueError(f"SDG with ID {input.id} does not exist.")
 
-    @strawberry_django.mutation(handle_django_errors=False)
+    @strawberry_django.mutation(
+        handle_django_errors=False, permission_classes=[IsAuthenticated, IsSuperuser]
+    )
     def delete_sdg(self, info: Info, sdg_id: uuid.UUID) -> bool:
         """Delete an SDG."""
         try:

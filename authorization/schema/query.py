@@ -9,6 +9,7 @@ from django.db import models
 from strawberry.types import Info
 
 from api.utils.graphql_telemetry import trace_resolver
+from api.utils.organization_access import can_list_organization
 from authorization.models import DatasetPermission, OrganizationMembership, Role, User
 from authorization.permissions import IsAuthenticated
 from authorization.schema.types import (
@@ -20,6 +21,9 @@ from authorization.schema.types import (
 from authorization.types import TypeUser
 
 logger = structlog.getLogger(__name__)
+
+# Most results searchUsers returns (the pickers ask for 8 or 10).
+SEARCH_USERS_MAX = 20
 
 
 @strawberry.type
@@ -106,9 +110,9 @@ class Query:
 
     @strawberry.field
     def user_by_organization(self, info: Info) -> List[TypeUser]:
-        """Get a list of users with basic information."""
+        """The members of the organisation in the request header, for its own members."""
         organization = info.context.context.get("organization")
-        if not organization:
+        if not organization or not can_list_organization(info.context.user, organization):
             return []
 
         # Get users belonging to this organization
@@ -141,7 +145,9 @@ class Query:
 
     @strawberry.field
     def users(self, info: Info, limit: int = 10, offset: int = 0) -> List[TypeUser]:
-        """Get a list of users with basic information."""
+        """Every user on the platform; superusers only."""
+        if not getattr(info.context.user, "is_superuser", False):
+            return []
         users = User.objects.all()[offset : offset + limit]
         return TypeUser.from_django_list(users)
 
@@ -152,20 +158,23 @@ class Query:
         id: Optional[strawberry.ID] = None,
         username: Optional[str] = None,
     ) -> Optional[TypeUser]:
-        """Get a user by ID or username."""
+        """A user by ID or username: the caller themselves, or anyone for superusers.
+
+        Login names are often email addresses, so answering for others would
+        tell anyone whether an address has an account.
+        """
+        viewer = info.context.user
+        if not getattr(viewer, "is_authenticated", False):
+            return None
         if id is not None:
-            try:
-                user = User.objects.get(id=id)
-                return TypeUser.from_django(user)
-            except User.DoesNotExist:
-                return None
+            user = User.objects.filter(id=id).first()
         elif username is not None:
-            try:
-                user = User.objects.get(username=username)
-                return TypeUser.from_django(user)
-            except User.DoesNotExist:
-                return None
-        return None
+            user = User.objects.filter(username=username).first()
+        else:
+            return None
+        if user is None or not (viewer.is_superuser or user.pk == viewer.pk):
+            return None
+        return TypeUser.from_django(user)
 
     @strawberry.field(permission_classes=[IsAuthenticated])
     def me(self, info: Info) -> TypeUser:
@@ -177,16 +186,32 @@ class Query:
     def search_users(
         self, info: Info, search_term: str, limit: Optional[int] = 10
     ) -> List[TypeUser]:
-        """Search for users by username, first name, last name, or email."""
+        """Pick a user to add, by name, username or full email address; signed-in users only.
+
+        Part of an email never matches, nor part of a login name that is an
+        email address, and results carry no email (except the caller's own), so
+        the search cannot be used to collect addresses (by domain, or letter by
+        letter). At most SEARCH_USERS_MAX results.
+        """
+        viewer = info.context.user
+        if not getattr(viewer, "is_authenticated", False):
+            return []
         if not search_term or len(search_term.strip()) < 2:
             return []
 
         search_term = search_term.strip()
-        queryset = User.objects.filter(
-            models.Q(username__icontains=search_term)
-            | models.Q(first_name__icontains=search_term)
-            | models.Q(last_name__icontains=search_term)
-            | models.Q(email__icontains=search_term)
-        ).distinct()[:limit]
-
-        return TypeUser.from_django_list(queryset)
+        limit = min(max(limit or 10, 1), SEARCH_USERS_MAX)
+        users = list(
+            User.objects.filter(
+                (models.Q(username__icontains=search_term) & ~models.Q(username__contains="@"))
+                | models.Q(username__iexact=search_term)
+                | models.Q(first_name__icontains=search_term)
+                | models.Q(last_name__icontains=search_term)
+                | models.Q(email__iexact=search_term)
+            ).distinct()[:limit]
+        )
+        if not viewer.is_superuser:
+            for user in users:
+                if user.pk != viewer.pk:
+                    user.email = ""  # never saved; only blanks this response
+        return TypeUser.from_django_list(users)

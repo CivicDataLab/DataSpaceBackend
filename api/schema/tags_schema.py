@@ -9,15 +9,16 @@ from api.schema.base_mutation import (
     MutationResponse,
 )
 from api.utils.graphql_telemetry import trace_resolver
-from authorization.permissions import IsAuthenticated
+from authorization.permissions import IsAuthenticated, IsSuperuser
 
 
 @strawberry.type
 class Mutation:
     """Mutations for tags."""
 
+    # Tags are shared by every organisation's datasets, use cases and AI models.
     @strawberry_django.mutation(
-        handle_django_errors=False, permission_classes=[IsAuthenticated]
+        handle_django_errors=False, permission_classes=[IsAuthenticated, IsSuperuser]
     )
     @trace_resolver(
         name="delete_tag", attributes={"component": "tag", "operation": "mutation"}
@@ -33,7 +34,7 @@ class Mutation:
 
     @strawberry.mutation
     @BaseMutation.mutation(
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsAuthenticated, IsSuperuser],
         trace_name="delete_tags",
         trace_attributes={"component": "tag"},
     )
