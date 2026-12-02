@@ -29,6 +29,7 @@ from api.utils.data_indexing import index_resource_data
 from api.utils.dataset_access import ChangeDatasetPartPermission, can_view_dataset
 from api.utils.file_utils import file_validation
 from api.utils.graphql_telemetry import trace_resolver
+from api.utils.id_lookup import require_all
 
 logger = structlog.get_logger("dataspace.resource_schema")
 
@@ -412,6 +413,13 @@ class Mutation:
         except Resource.DoesNotExist as e:
             raise ValueError(f"Resource with ID {schema_update_input.resource} does not exist.")
 
+        # Every column must belong to this resource; unknown ones used to be skipped
+        # while the call still reported success.
+        require_all(
+            ResourceSchema.objects.filter(resource=resource),
+            [update.id for update in schema_update_input.updates],
+            "column",
+        )
         _update_file_resource_schema(resource, schema_update_input.updates)
         return TypeResource.from_django(resource)
 
