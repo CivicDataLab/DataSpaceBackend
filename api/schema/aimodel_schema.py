@@ -39,7 +39,10 @@ from api.utils.aimodel_access import can_view_ai_model, published_ai_models
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import (
     API_TIMEOUT_RANGE,
+    MAX_RETRIES_RANGE,
+    blank_error,
     range_error,
+    too_long_error,
     url_error,
     whitespace_error,
 )
@@ -346,6 +349,23 @@ def _provider_checks(endpoint_url: Optional[str], timeout_seconds: Optional[int]
         # Calls refuse these too; checking on save gives the owner the error early.
         public_url_error(endpoint_url),
         range_error(timeout_seconds, "API timeout (seconds)", *API_TIMEOUT_RANGE),
+    )
+
+
+def _endpoint_checks(
+    url: Optional[str],
+    timeout_seconds: Optional[int],
+    max_retries: Optional[int],
+    rate_limit_per_minute: Optional[int],
+) -> None:
+    """Same rules as version providers for the fields both have (#348). The server never
+    calls ModelEndpoint.url, so there is no public-address check here."""
+    _check_input(
+        url_error(url, "Endpoint URL", schemes=["http", "https"]),
+        too_long_error(ModelEndpoint, "url", url, "Endpoint URL"),
+        range_error(timeout_seconds, "Timeout (seconds)", *API_TIMEOUT_RANGE),
+        range_error(max_retries, "Max retries", *MAX_RETRIES_RANGE),
+        range_error(rate_limit_per_minute, "Rate limit per minute", 1),
     )
 
 
@@ -756,6 +776,12 @@ class Mutation:
                     "You don't have permission to add endpoints to this model."
                 )
 
+        if not input.url.strip():
+            raise DjangoValidationError("Endpoint URL is required.")
+        _endpoint_checks(
+            input.url, input.timeout_seconds, input.max_retries, input.rate_limit_per_minute
+        )
+
         # If this is primary, unset other primary endpoints
         if input.is_primary:
             ModelEndpoint.objects.filter(model=model, is_primary=True).update(is_primary=False)
@@ -816,6 +842,11 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to update this endpoint.")
+
+        _check_input(blank_error(input.url, endpoint.url, "Endpoint URL"))
+        _endpoint_checks(
+            input.url, input.timeout_seconds, input.max_retries, input.rate_limit_per_minute
+        )
 
         # Update fields
         if input.url is not None:
