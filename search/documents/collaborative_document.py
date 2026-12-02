@@ -15,6 +15,7 @@ from api.models import (
     UseCase,
 )
 from api.utils.enums import CollaborativeStatus
+from api.utils.linked_items import shown_datasets, shown_use_cases
 from authorization.models import User
 from DataSpace import settings
 from search.documents.analysers import html_strip, ngram_analyser, title_subfields
@@ -175,7 +176,8 @@ class CollaborativeDocument(Document):
 
     def prepare_datasets(self, instance: Collaborative) -> List[Dict[str, str]]:
         datasets_data: List[Dict[str, str]] = []
-        for dataset in instance.datasets.all():
+        # Search results are public: never carry a linked draft (GHSA-g2vp)
+        for dataset in shown_datasets(instance.datasets, None):
             datasets_data.append(
                 {
                     "title": dataset.title or "",  # type: ignore[attr-defined]
@@ -187,7 +189,7 @@ class CollaborativeDocument(Document):
 
     def prepare_use_cases(self, instance: Collaborative) -> List[Dict[str, str]]:
         use_cases_data: List[Dict[str, str]] = []
-        for use_case in instance.use_cases.all():
+        for use_case in shown_use_cases(instance.use_cases, None):
             use_cases_data.append(
                 {
                     "title": use_case.title or "",  # type: ignore[attr-defined]
@@ -257,7 +259,7 @@ class CollaborativeDocument(Document):
         return ""
 
     def prepare_dataset_count(self, instance: Collaborative) -> int:
-        return instance.datasets.count()
+        return shown_datasets(instance.datasets, None).count()
 
     def should_index_object(self, obj: Collaborative) -> bool:
         return obj.status == CollaborativeStatus.PUBLISHED

@@ -57,6 +57,12 @@ from api.utils.enums import (
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.id_lookup import require_all
 from api.utils.input_checks import date_order_error, url_error
+from api.utils.linked_items import (
+    find_linkable_dataset,
+    hidden_links,
+    viewable_datasets,
+    viewer,
+)
 from api.utils.organization_access import can_list_organization
 from api.utils.owned_item_access import find_visible
 from api.utils.public_links import parse_public_id
@@ -309,7 +315,7 @@ class Query:
         """Get datasets by use case."""
         if find_visible(UseCase, use_case_id, info.context.user) is None:
             return []
-        queryset = Dataset.objects.filter(usecase__id=use_case_id)
+        queryset = viewable_datasets(viewer(info)).filter(usecase__id=use_case_id)
         return TypeDataset.from_django_list(queryset)
 
     @strawberry_django.field
@@ -574,9 +580,9 @@ class Mutation:
         self, info: Info, use_case_id: str, dataset_id: uuid.UUID
     ) -> TypeUseCase:
         """Add a dataset to a use case."""
-        try:
-            dataset = Dataset.objects.get(id=dataset_id)
-        except Dataset.DoesNotExist:
+        # A dataset the caller may not see answers like a missing one (GHSA-g2vp)
+        dataset = find_linkable_dataset(viewer(info), dataset_id)
+        if dataset is None:
             raise ValueError(f"Dataset with ID {dataset_id} does not exist.")
 
         try:
@@ -632,8 +638,9 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
-        datasets = require_all(Dataset.objects.all(), dataset_ids, "dataset")
-        use_case.datasets.set(datasets)
+        visible = viewable_datasets(viewer(info))
+        datasets = require_all(visible, dataset_ids, "dataset")
+        use_case.datasets.set(datasets + hidden_links(use_case.datasets, visible))
         use_case.save()
         return TypeUseCase.from_django(use_case)
 

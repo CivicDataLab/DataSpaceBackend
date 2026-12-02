@@ -13,6 +13,7 @@ from api.models import (
     UseCaseMetadata,
 )
 from api.utils.enums import UseCaseStatus
+from api.utils.linked_items import shown_datasets
 from authorization.models import User
 from DataSpace import settings
 from search.documents.analysers import html_strip, ngram_analyser, title_subfields
@@ -163,7 +164,8 @@ class UseCaseDocument(Document):
     def prepare_datasets(self, instance: UseCase) -> List[Dict[str, str]]:
         """Prepare datasets data for indexing."""
         datasets_data = []
-        for dataset in instance.datasets.all():
+        # Search results are public: never carry a linked draft (GHSA-g2vp)
+        for dataset in shown_datasets(instance.datasets, None):
             datasets_data.append(
                 {
                     "title": dataset.title or "",  # type: ignore
