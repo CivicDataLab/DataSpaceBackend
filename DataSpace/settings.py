@@ -82,9 +82,15 @@ STRICT_URL_HANDLING = True
 SECURE_SSL_REDIRECT = False
 SECURITY_MIDDLEWARE_REDIRECT_HTTPS = False
 SECURE_PROXY_SSL_HEADER = None
-# Maximally permissive CORS settings to fix issues
-CORS_ORIGIN_ALLOW_ALL = True
-CORS_ALLOW_CREDENTIALS = True
+# Browsers may read API replies only on our own sites (#289): civicdataspace.in
+# and its subdomains (dev, collaborative subdomains, parakh). Each server can add
+# more, comma-separated, in CORS_EXTRA_ORIGINS (dev: http://localhost:3000 for a
+# frontend run locally). Callers sign in with the Authorization header, never
+# with cookies, so other sites' requests never carry our cookies (e.g. a Django
+# admin session).
+CORS_ALLOWED_ORIGIN_REGEXES = [r"^https://([a-z0-9-]+\.)*civicdataspace\.in$"]
+CORS_ALLOWED_ORIGINS = [o.strip() for o in env.list("CORS_EXTRA_ORIGINS", default=[]) if o.strip()]
+CORS_ALLOW_CREDENTIALS = False
 CORS_ALLOW_METHODS = ["*"]
 CORS_ALLOW_HEADERS = ["*"]
 CORS_EXPOSE_HEADERS = ["*"]
@@ -94,8 +100,6 @@ CORS_URLS_REGEX = r".*"
 
 # CORS preflight settings
 CORS_PREFLIGHT_MAX_AGE = 86400
-# Common CORS settings
-CORS_ALLOW_CREDENTIALS = True
 # CORS_ALLOW_METHODS = [
 #     "DELETE",
 #     "GET",
