@@ -4,6 +4,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
@@ -142,7 +143,9 @@ class AIModelDetailView(APIView):
             cache.set(cache_key, serializer.data, timeout=AIMODEL_DETAIL_CACHE_TTL)
             return Response(serializer.data)
 
-        except AIModel.DoesNotExist:
+        # An id that can't be a key (ValueError for an int key, ValidationError for a
+        # UUID key) is just an unknown model, not a server error.
+        except (AIModel.DoesNotExist, ValueError, ValidationError):
             return Response({"error": "AI Model not found"}, status=404)
         except Exception as e:
             logger.exception("Unexpected exception in AIModelDetailView.get")

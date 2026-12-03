@@ -158,9 +158,9 @@ async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpRespon
                 return response
 
             except ObjectDoesNotExist:
-                return HttpResponse("Chart not found", content_type="text/plain")
+                return JsonResponse({"error": "Chart not found"}, status=404)
 
-        return HttpResponse("Invalid type", content_type="text/plain")
+        return JsonResponse({"error": "Unknown download type"}, status=404)
     except RuntimeError as e:
         if "no running event loop" in str(e):
             import asyncio
