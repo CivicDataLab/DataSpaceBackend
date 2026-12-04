@@ -36,11 +36,13 @@ from api.types.type_aimodel import (
     TypeVersionProvider,
 )
 from api.utils.aimodel_access import can_view_ai_model, published_ai_models
+from api.utils.enums import AIModelFramework, HFModelClass
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import (
     API_TIMEOUT_RANGE,
     MAX_RETRIES_RANGE,
     blank_error,
+    choice_error,
     range_error,
     too_long_error,
     url_error,
@@ -357,12 +359,15 @@ def _duplicate_version_error(
     return f"Version {label} already exists for this model." if others.exists() else None
 
 
-def _provider_checks(endpoint_url: Optional[str], timeout_seconds: Optional[int]) -> None:
+def _provider_checks(input: CreateVersionProviderInput | UpdateVersionProviderInput) -> None:
     _check_input(
-        url_error(endpoint_url, "API endpoint URL", schemes=["http", "https"]),
+        url_error(input.api_endpoint_url, "API endpoint URL", schemes=["http", "https"]),
         # Calls refuse these too; checking on save gives the owner the error early.
-        public_url_error(endpoint_url),
-        range_error(timeout_seconds, "API timeout (seconds)", *API_TIMEOUT_RANGE),
+        public_url_error(input.api_endpoint_url),
+        range_error(input.api_timeout_seconds, "API timeout (seconds)", *API_TIMEOUT_RANGE),
+        # Plain strings in the input, so the model's choices are never applied (#364)
+        choice_error(input.hf_model_class, HFModelClass.values, "Hugging Face model class"),
+        choice_error(input.framework, AIModelFramework.values, "Framework"),
     )
 
 
@@ -1177,7 +1182,7 @@ class Mutation:
                 )
 
         _clean_provider_tokens(input, input.api_auth_type or "BEARER")
-        _provider_checks(input.api_endpoint_url, input.api_timeout_seconds)
+        _provider_checks(input)
 
         provider = VersionProvider.objects.create(
             version=version,
@@ -1259,7 +1264,7 @@ class Mutation:
             provider.is_active = input.is_active
 
         # API Endpoint Configuration
-        _provider_checks(input.api_endpoint_url, input.api_timeout_seconds)
+        _provider_checks(input)
         if input.api_endpoint_url is not None:
             provider.api_endpoint_url = input.api_endpoint_url
         if input.api_http_method is not None:
