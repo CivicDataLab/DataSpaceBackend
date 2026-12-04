@@ -183,8 +183,9 @@ class TestCreateMajorVersionWithoutDvc:
         result = self._run(owner, resource)
         assert result.errors is None, result.errors
         resource.refresh_from_db()
-        assert resource.version == "v1.0.0"
-        assert ResourceVersion.objects.filter(resource=resource, version_number="v1.0.0").exists()
+        # Bumped from the resource's default v1.0 (#362)
+        assert resource.version == "v2.0.0"
+        assert ResourceVersion.objects.filter(resource=resource, version_number="v2.0.0").exists()
 
     def test_a_stranger_cannot_version_someone_elses_resource(self, resource):
         stranger = User.objects.create(username="stranger", keycloak_id="stranger")

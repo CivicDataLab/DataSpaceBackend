@@ -14,12 +14,14 @@ from api.models import (
     ResourceMetadata,
     ResourcePreviewDetails,
     ResourceSchema,
+    ResourceVersion,
 )
 from api.types.base_type import BaseType
 from api.types.type_file_details import TypeFileDetails
 from api.types.type_preview_data import PreviewData
 from api.types.type_prompt_resource_details import TypePromptResourceDetails
 from api.types.type_resource_metadata import TypeResourceMetadata
+from api.types.type_resource_version import TypeResourceVersion
 from api.utils.data_indexing import (
     FILE_COUNT_FORMATS,
     INDEXED_FORMATS,
@@ -70,6 +72,7 @@ class TypeResource(BaseType):
     preview_details: Optional[TypePreviewDetails]
     download_count: auto
     url: auto
+    version: auto
 
     # @strawberry.field
     # def model_resources(self) -> List[TypeAccessModelResourceFields]:
@@ -96,6 +99,13 @@ class TypeResource(BaseType):
             return TypeResourceMetadata.from_django_list(queryset)
         except (AttributeError, ResourceMetadata.DoesNotExist):
             return []
+
+    @strawberry.field
+    @trace_resolver(name="get_resource_versions", attributes={"component": "resource"})
+    def versions(self) -> List[TypeResourceVersion]:
+        """Version history of this resource, newest first."""
+        queryset = ResourceVersion.objects.filter(resource__id=self.id).order_by("-created_at")
+        return TypeResourceVersion.from_django_list(queryset)
 
     # @strawberry.field
     # def access_models(self) -> List[TypeAccessModel]:
