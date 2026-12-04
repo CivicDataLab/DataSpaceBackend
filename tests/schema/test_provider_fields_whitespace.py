@@ -131,7 +131,8 @@ def test_create_refuses_a_key_with_a_space_inside(owner, version):
 
 
 def test_only_spaces_clears_the_key(owner, provider):
-    VersionProvider.objects.filter(id=provider.id).update(api_key="sk-old")
+    # No authentication: with any other auth type a cleared key is refused (#363).
+    VersionProvider.objects.filter(id=provider.id).update(api_key="sk-old", api_auth_type="NONE")
 
     result = run(owner, UPDATE, i={"id": provider.id, "apiKey": "   "})
 
@@ -140,15 +141,14 @@ def test_only_spaces_clears_the_key(owner, provider):
     assert provider.api_key == ""
 
 
-@pytest.mark.parametrize("auth", ["CUSTOM", "BASIC"])
-def test_key_may_contain_spaces_for_custom_header_and_basic_auth(owner, provider, auth):
-    result = run(
-        owner, UPDATE, i={"id": provider.id, "apiAuthType": auth, "apiKey": " Token abc 1\n"}
-    )
+# Basic auth keys are username:password (#363).
+@pytest.mark.parametrize("auth, key", [("CUSTOM", "Token abc 1"), ("BASIC", "user:pass word 1")])
+def test_key_may_contain_spaces_for_custom_header_and_basic_auth(owner, provider, auth, key):
+    result = run(owner, UPDATE, i={"id": provider.id, "apiAuthType": auth, "apiKey": f" {key}\n"})
 
     assert result.data["updateVersionProvider"]["success"] is True, result
     provider.refresh_from_db()
-    assert provider.api_key == "Token abc 1"
+    assert provider.api_key == key
 
 
 def test_saved_custom_auth_type_is_used_when_not_sent(owner, provider):
