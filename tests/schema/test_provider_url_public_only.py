@@ -211,10 +211,9 @@ def test_update_with_internal_url_is_refused(owner, provider, no_dns):
 def test_public_url_is_saved(owner, version, monkeypatch):
     monkeypatch.setattr("socket.getaddrinfo", dns(PUBLIC_IP))
     url = "https://models.example.org/v1"
+    i = {"versionId": version.id, "provider": "CUSTOM", "apiEndpointUrl": url, "apiKey": "sk-x"}
 
-    result = run(
-        owner, CREATE, i={"versionId": version.id, "provider": "CUSTOM", "apiEndpointUrl": url}
-    )
+    result = run(owner, CREATE, i=i)
 
     assert result.data["createVersionProvider"]["success"] is True, result
     assert VersionProvider.objects.get(version=version).api_endpoint_url == url
