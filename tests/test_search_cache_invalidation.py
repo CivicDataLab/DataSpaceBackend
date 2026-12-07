@@ -5,9 +5,19 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from api.signals import collaborative_signals, dataset_signals, usecase_signals
+from api.signals import (
+    collaborative_signals,
+    dataset_signals,
+    publication_signals,
+    usecase_signals,
+)
 from api.utils import search_cache
-from api.utils.enums import CollaborativeStatus, DatasetStatus, UseCaseStatus
+from api.utils.enums import (
+    CollaborativeStatus,
+    DatasetStatus,
+    PublicationStatus,
+    UseCaseStatus,
+)
 
 
 def test_version_key_never_expires() -> None:
@@ -26,6 +36,13 @@ CASES = [
         "Collaborative",
         "CollaborativeDocument",
         CollaborativeStatus,
+    ),
+    (
+        publication_signals,
+        "handle_publication_visibility",
+        "Publication",
+        "PublicationDocument",
+        PublicationStatus,
     ),
 ]
 

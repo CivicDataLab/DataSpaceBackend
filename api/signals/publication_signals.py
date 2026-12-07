@@ -5,7 +5,8 @@ Two jobs. First, keep a Resource's stored files from leaking: when a content
 block is deleted — directly, or by the FK cascade when its parent publication is
 deleted — its file is removed from disk. Second, keep search honest: publishing
 a resource adds it to the index, unpublishing or deleting it removes it, so a
-draft is never searchable. (Django's ORM never deletes a file on its own, so
+draft is never searchable, followed by a search-cache bump so listings do not
+serve a stale page. (Django's ORM never deletes a file on its own, so
 ``Resource`` today leaks files on delete; we intentionally don't repeat that.)
 """
 
@@ -17,6 +18,7 @@ from django.dispatch import receiver
 
 from api.models import Publication, PublicationBlock
 from api.utils.enums import PublicationStatus
+from api.utils.search_cache import invalidate_search_cache
 from search.documents import PublicationDocument
 
 logger = structlog.getLogger(__name__)
@@ -67,13 +69,13 @@ def handle_publication_visibility(sender: Any, instance: Publication, **kwargs: 
         document = PublicationDocument.get(id=instance.id, ignore=404)
         if action == "delete":
             if document:
-                document.delete()
+                document.delete(refresh=True)
                 logger.info("resource removed from search index", publication_id=str(instance.id))
         else:
             if document:
-                document.update(instance)
+                document.update(instance, refresh=True)
             else:
-                PublicationDocument().update(instance)
+                PublicationDocument().update(instance, refresh=True)
             logger.info(
                 "resource synced to search index",
                 publication_id=str(instance.id),
@@ -86,6 +88,18 @@ def handle_publication_visibility(sender: Any, instance: Publication, **kwargs: 
             action=action,
             error=str(exc),
         )
+
+    # After the index write, never before it: see invalidate_search_cache.
+    if action in ("add", "delete"):
+        try:
+            invalidate_search_cache()
+            logger.info("invalidated search cache for publication", publication_id=str(instance.id))
+        except Exception as exc:  # pragma: no cover - logging only
+            logger.error(
+                "failed to invalidate search cache",
+                publication_id=str(instance.id),
+                error=str(exc),
+            )
 
 
 @receiver(post_delete, sender=Publication)
