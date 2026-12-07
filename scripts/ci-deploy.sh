@@ -138,6 +138,9 @@ for model in api.Dataset api.UseCase api.AIModel api.Publication api.Collaborati
   $RELEASE search_index --create --models "$model" -f || true
 done
 $RELEASE search_index --populate -f
+# The refill writes back records deleted or unpublished while it ran (it reads
+# first, writes later, and never removes): drop entries that no longer belong.
+$RELEASE prune_search_index || true
 
 # --- swap the running container ---------------------------------
 # --no-deps so backend_db/elasticsearch/redis are never recreated
