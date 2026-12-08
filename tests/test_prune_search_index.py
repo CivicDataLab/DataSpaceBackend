@@ -198,9 +198,12 @@ def test_missing_index_and_errors_do_not_fail(user):
     assert "dataset: failed, see log" in out
 
 
-def test_deploy_runs_the_cleanup_after_the_refill():
-    with open("scripts/ci-deploy.sh") as script:
-        lines = [line.strip() for line in script]
+def test_index_option_checks_only_that_index(user):
+    gone = collaborative(user, CollaborativeStatus.PUBLISHED)
+    gone_id = str(gone.pk)
+    gone.delete()
 
-    populate = lines.index("$RELEASE search_index --populate -f")
-    assert "$RELEASE prune_search_index || true" in lines[populate + 1 :]
+    out, _, sent = run({"collaborative": [gone_id], "aimodel": ["6805"]}, "--index=collaborative")
+
+    assert [action["_id"] for action in sent] == [gone_id]
+    assert "aimodel" not in out

@@ -23,6 +23,11 @@ INDEX.settings(number_of_shards=1, number_of_replicas=0)
 class AIModelDocument(Document):
     """Elasticsearch document for AIModel."""
 
+    # Bump when a change alters what this index stores (fields, analysers,
+    # prepare_* values, which records are indexed): the next deploy then
+    # refills this index. See api/management/commands/refill_search_indexes.py.
+    search_version = 1
+
     # Basic fields with analyzers
     public_id = fields.KeywordField()
     url_slug = fields.KeywordField(attr="url_slug")

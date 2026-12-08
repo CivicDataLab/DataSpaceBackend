@@ -27,6 +27,14 @@ INDEX.settings(number_of_shards=1, number_of_replicas=0)
 class EventDocument(Document):
     """Elasticsearch document for a published event."""
 
+    # Bump when a change alters what this index stores (fields, analysers,
+    # prepare_* values, which records are indexed): the next deploy then
+    # refills this index. See api/management/commands/refill_search_indexes.py.
+    search_version = 1
+    # Cover images come from Luma, not our database, and change without an
+    # event save: refilled on every deploy to pick them up (#275).
+    refill_every_deploy = True
+
     name = fields.TextField(
         analyzer=ngram_analyser,
         fields=title_subfields(),
