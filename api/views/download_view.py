@@ -3,16 +3,11 @@ import uuid
 from typing import Any, BinaryIO, Optional, Union, cast
 
 import magic
+import structlog
 from asgiref.sync import sync_to_async
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.uploadedfile import UploadedFile
-from django.http import (
-    FileResponse,
-    HttpRequest,
-    HttpResponse,
-    HttpResponseRedirect,
-    JsonResponse,
-)
+from django.http import FileResponse, HttpRequest, HttpResponse, JsonResponse
 from django.http.response import HttpResponseBase
 from pyecharts.charts.chart import Chart
 from pyecharts.render import make_snapshot
@@ -25,6 +20,8 @@ from api.models import Resource, ResourceChartDetails, ResourceChartImage
 from api.types.type_resource_chart import chart_base
 from api.utils.enums import DataType
 from api.utils.storage import attachment_url
+
+logger = structlog.get_logger(__name__)
 
 
 @sync_to_async
@@ -64,7 +61,7 @@ def get_resource_response(
         resource.download_count += 1
         resource.save(update_fields=["download_count"])
         _track_download(resource, request)
-        return HttpResponseRedirect(resource.url)
+        return _download_link_response(resource.url, None)
 
     file_details = getattr(resource, "resourcefiledetails", None)
     if not file_details or not file_details.file:
@@ -72,11 +69,9 @@ def get_resource_response(
 
     basename = str(file_details.file.name).split("/")[-1] or f"resource_{resource.name}.csv"
 
-    # Dataset files can be large: send the client to a presigned S3 URL instead
-    # of streaming the bytes through an app worker.
-    response = HttpResponseRedirect(attachment_url(file_details.file, basename))
-    # The URL expires in minutes and each hit counts as a download: never cache it.
-    response["Cache-Control"] = "no-store"
+    # Dataset files can be large: hand the client a presigned S3 URL instead of
+    # streaming the bytes through an app worker.
+    response = _download_link_response(attachment_url(file_details.file, basename), basename)
 
     resource.download_count += 1
     resource.save(update_fields=["download_count"])
@@ -85,17 +80,31 @@ def get_resource_response(
     return response
 
 
+def _download_link_response(url: str, filename: Optional[str]) -> JsonResponse:
+    """JSON with the URL to download from, for the caller to navigate to.
+
+    Not a redirect: the endpoint needs the Authorization header, so clients call
+    it with fetch(), and a followed redirect would pull the whole file into JS.
+    """
+    response = JsonResponse({"url": url, "filename": filename})
+    # The URL expires in minutes and each hit counts as a download: never cache it.
+    response["Cache-Control"] = "no-store"
+    return response
+
+
 def _track_download(resource: Resource, request: Optional[HttpRequest]) -> None:
     """Record the download in the activity stream for authenticated users."""
     if request and hasattr(request, "user") and request.user.is_authenticated:
         # Import here to avoid circular imports
-        import asyncio
-
         from api.activities.resource import track_resource_downloaded
 
-        asyncio.create_task(
-            sync_to_async(track_resource_downloaded)(request.user, resource, request)
-        )
+        # Callers already run in a sync_to_async thread with no event loop, so
+        # asyncio.create_task() raised here; record the activity inline instead.
+        try:
+            track_resource_downloaded(request.user, resource, request)
+        except Exception:
+            # The download itself succeeded; a missed feed entry must not fail it.
+            logger.exception("resource_download_tracking_failed", resource_id=str(resource.id))
 
 
 @sync_to_async
@@ -124,6 +133,10 @@ async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpRespon
     """Handle download requests for resources, chart images, and charts."""
     try:
         if type == "resource":
+            # Checked before the lookup so anonymous callers can't probe which ids exist.
+            # sync_to_async: a session user is a lazy DB lookup, unsafe on the event loop.
+            if not await sync_to_async(lambda: request.user.is_authenticated)():
+                return JsonResponse({"error": "Authentication required"}, status=401)
             try:
                 resource = await get_resource(id)
                 return await get_resource_response(resource, request)
