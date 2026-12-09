@@ -7,8 +7,7 @@ each deploy and wrote back records deleted or unpublished while it ran
 
 Fix: each search document carries ``search_version``; each index stores the
 version it was filled with in its mapping ``_meta``. ``refill_search_indexes``
-refills an index only when the two differ, the index has none, or the document
-asks to be refilled on every deploy (events, for Luma cover images). The version
+refills an index only when the two differ or the index has none. The version
 is stored only after a successful refill, and any failure fails the deploy.
 The cleanup (``prune_search_index``) runs right after, for refilled indexes
 only: the write-back race exists only while an index is being refilled.
@@ -32,7 +31,6 @@ from api.utils.enums import CollaborativeStatus
 from authorization.models import User
 from search.documents import CollaborativeDocument, UserPublisherDocument
 from search.documents.aimodel_document import AIModelDocument
-from search.documents.event_document import EventDocument
 
 
 class FakeIndices:
@@ -123,13 +121,14 @@ def test_every_document_has_a_version():
         assert isinstance(document.search_version, int), document
 
 
-def test_matching_versions_refill_only_the_every_deploy_index():
+def test_matching_versions_refill_nothing_and_clean_nothing():
+    # Events too: no index is refilled on every deploy any more.
     result = run(current())
 
-    assert result["refilled"] == ["event"]
-    assert result["stamped"] == {"event": EventDocument.search_version}
-    assert result["cleaned"] == [["event"]]
+    assert result["refilled"] == [] and result["stamped"] == {}
+    assert result["cleaned"] == []
     assert "aimodel: up to date" in result["out"]
+    assert "event: up to date" in result["out"]
     assert result["error"] is None
 
 
@@ -139,9 +138,9 @@ def test_changed_version_refills_that_index_then_stores_it():
 
     result = run(stored)
 
-    assert sorted(result["refilled"]) == ["aimodel", "event"]
-    assert result["stamped"]["aimodel"] == AIModelDocument.search_version
-    assert result["cleaned"] == [["aimodel", "event"]]
+    assert result["refilled"] == ["aimodel"]
+    assert result["stamped"] == {"aimodel": AIModelDocument.search_version}
+    assert result["cleaned"] == [["aimodel"]]
 
 
 def test_stored_version_newer_than_code_refills_after_a_rollback():
@@ -189,18 +188,14 @@ def test_failed_refill_stores_no_version_and_fails_after_the_rest():
     assert "bulk failed" not in result["out"]
     assert "aimodel" in str(result["error"])
     # A failed refill may have written part of the index: cleaned too.
-    assert result["cleaned"] == [["aimodel", "dataset", "event"]]
-
-
-def test_no_refill_means_no_cleanup():
-    with mock.patch.object(EventDocument, "refill_every_deploy", False):
-        result = run(current())
-
-    assert result["refilled"] == [] and result["cleaned"] == []
+    assert result["cleaned"] == [["aimodel", "dataset"]]
 
 
 def test_cleanup_failure_does_not_fail_the_deploy():
-    result = run(current(), fail_cleanup=True)
+    stored = current()
+    stored["aimodel"] = None
+
+    result = run(stored, fail_cleanup=True)
 
     assert result["error"] is None
     assert "search cleanup failed, see log" in result["out"]
@@ -352,4 +347,4 @@ def test_refill_catches_up_each_refilled_index():
     run(stored, catch_up=catch)
 
     caught = sorted(call.args[0]._index._name for call in catch.call_args_list)
-    assert caught == ["aimodel", "event"]
+    assert caught == ["aimodel"]

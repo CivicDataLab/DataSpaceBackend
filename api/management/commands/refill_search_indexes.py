@@ -12,9 +12,7 @@ refills an index (the same way ``search_index --populate`` does) when:
 - the stored version differs from the code's (a rollback counts too: the index
   is refilled again on the next deploy),
 - the index has no stored version (the first run, or an index a migration
-  dropped and the deploy recreated), or
-- the document sets ``refill_every_deploy`` (events: Luma cover images change
-  without an event save).
+  dropped and the deploy recreated).
 
 A refill also reads a record first and writes it later, so an edit saved in
 between would be overwritten with the older values. After each refill, records
@@ -108,8 +106,6 @@ def refill_reason(document: Any, stored: Optional[int]) -> Optional[str]:
         return f"no stored version, filling at version {wanted}"
     if stored != wanted:
         return f"version {stored} -> {wanted}"
-    if getattr(document, "refill_every_deploy", False):
-        return f"set to refill on every deploy, version {wanted}"
     return None
 
 
