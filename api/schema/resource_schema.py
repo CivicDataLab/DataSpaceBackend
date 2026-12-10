@@ -489,13 +489,10 @@ class Mutation:
             raise ValueError(f"Resource with ID {input.resource_id} does not exist")
 
         last_version = resource.versions.order_by("-created_at").first()
-        if not last_version:
-            logger.warning(
-                f"No previous version found for resource {resource.name}, creating initial version"
-            )
-            new_version = "v1.0.0"
-        else:
-            new_version = _increment_version(last_version.version_number, increment_type="major")
+        # A resource has no history until its first versioned change, but it already
+        # carries a version (v1.0 by default): bump that, or v1.0 would become v1.0.0.
+        current = last_version.version_number if last_version else resource.version
+        new_version = _increment_version(current, increment_type="major")
 
         with transaction.atomic():
             ResourceVersion.objects.create(
