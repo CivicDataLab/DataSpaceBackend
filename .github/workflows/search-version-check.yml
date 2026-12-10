@@ -1,0 +1,23 @@
+name: Search version check
+
+# Deploys refill only the search indexes whose search_version changed, so a PR
+# that changes what an index stores must bump that version. Label a PR
+# "search-no-refill" when its search document change stores nothing new.
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  search-version:
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'search-no-refill') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Changed search documents bump search_version
+        run: bash scripts/check-search-versions.sh "origin/${{ github.base_ref }}"

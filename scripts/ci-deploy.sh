@@ -119,7 +119,7 @@ fi
 $RELEASE showmigrations --plan 2>/dev/null | grep "^\[ \]" > .deploy/migrations.txt || true
 $RELEASE migrate --noinput
 
-# Ensure every search index exists before populating. Neither flag
+# Ensure every search index exists before refilling. Neither flag
 # combination alone is safe here, confirmed live:
 #   - `search_index --create --populate` in one call skips already-existing
 #     indices safely, but ALSO silently skips creating one whose queryset is
@@ -137,10 +137,12 @@ $RELEASE migrate --noinput
 for model in api.Dataset api.UseCase api.AIModel api.Publication api.Collaborative api.Event api.Organization authorization.User; do
   $RELEASE search_index --create --models "$model" -f || true
 done
-$RELEASE search_index --populate -f
-# The refill writes back records deleted or unpublished while it ran (it reads
-# first, writes later, and never removes): drop entries that no longer belong.
-$RELEASE prune_search_index || true
+# Signals keep search current on every write, so only indexes whose
+# search_version changed (or that were never filled) are refilled here, not
+# every index on every deploy. Each refilled index is then cleaned of entries
+# written back for records deleted or unpublished during the refill. A failed
+# refill fails the deploy.
+$RELEASE refill_search_indexes
 
 # --- swap the running container ---------------------------------
 # --no-deps so backend_db/elasticsearch/redis are never recreated

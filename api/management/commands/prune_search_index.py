@@ -1,7 +1,7 @@
 """Remove search entries whose record no longer belongs in search.
 
-The deploy's release step refills every index (``search_index --populate``)
-while the old server is still answering requests. The refill reads published
+The deploy's release step refills indexes (``refill_search_indexes``) while
+the old server is still answering requests. The refill reads published
 records first and writes them seconds later, so a record unpublished or deleted
 in between is written back as it was, and nothing ever removes it: the refill
 only adds and overwrites. Dev search kept deleted collaboratives this way
@@ -22,8 +22,10 @@ left-over entries.
 
     python manage.py prune_search_index            # apply
     python manage.py prune_search_index --dry-run  # report only
+    python manage.py prune_search_index --index collaborative  # one index
 
-Runs in scripts/ci-deploy.sh right after the refill.
+Run by refill_search_indexes for every index it refilled, right after the
+refills: the race exists only while an index is being refilled.
 """
 
 from __future__ import annotations
@@ -112,11 +114,20 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument("--dry-run", action="store_true", help="Report only; change nothing.")
+        parser.add_argument(
+            "--index",
+            action="append",
+            dest="indexes",
+            help="Only this index (repeatable). Default: every registered index.",
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
         dry_run = options["dry_run"]
+        only = set(options.get("indexes") or [])
         for document in sorted(registry.get_documents(), key=lambda d: d._index._name):
             index_name = document._index._name
+            if only and index_name not in only:
+                continue
             try:
                 es = document._get_connection()
                 if not es.indices.exists(index=index_name):

@@ -319,6 +319,11 @@ class PublisherDocument(Document):
 class OrganizationPublisherDocument(PublisherDocument):
     """Organization-specific publisher document."""
 
+    # Bump when a change alters what this index stores (fields, analysers,
+    # prepare_* values, which records are indexed): the next deploy then
+    # refills this index. See api/management/commands/refill_search_indexes.py.
+    search_version = 1
+
     class Django:
         """Django model configuration."""
 
@@ -340,6 +345,11 @@ class OrganizationPublisherDocument(PublisherDocument):
 @USER_INDEX.doc_type
 class UserPublisherDocument(PublisherDocument):
     """User-specific publisher document."""
+
+    # Bump when a change alters what this index stores (fields, analysers,
+    # prepare_* values, which records are indexed): the next deploy then
+    # refills this index. See api/management/commands/refill_search_indexes.py.
+    search_version = 1
 
     class Django:
         """Django model configuration."""
