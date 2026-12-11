@@ -103,6 +103,11 @@ ELASTICSEARCH_DSL = {
 # cluster. Swap in the no-op processor so DB tests stay hermetic.
 ELASTICSEARCH_DSL_SIGNAL_PROCESSOR = "django_elasticsearch_dsl.signals.BaseSignalProcessor"
 
+# The real cache is Redis at the Docker hostname "redis". Outside Docker every
+# cache call waited ~4s on a failed DNS lookup before IGNORE_EXCEPTIONS hid it,
+# which made the suite take ~10 minutes. tests/conftest.py clears it per test.
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+
 # Disable real Keycloak calls in tests.
 KEYCLOAK_SERVER_URL = "http://localhost:8080"
 KEYCLOAK_REALM = "test"
