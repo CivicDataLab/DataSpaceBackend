@@ -13,7 +13,8 @@ class UpdateUserInput:
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     bio: Optional[str] = None
-    profile_picture: Optional[Upload] = None
+    # UNSET by default so that an explicit null (remove) differs from not sent (keep)
+    profile_picture: Optional[Upload] = strawberry.UNSET
     email: Optional[str] = None
     github_profile: Optional[str] = None
     linkedin_profile: Optional[str] = None
