@@ -8,8 +8,9 @@ reload, so the same person could be added twice (DataSpaceFrontend#560).
 
 Fix: ``Publication.contributors`` links users. Create/update take
 ``contributorIds`` (sending them clears the old names), the publication returns
-``contributors`` (emails only for editors), publishing accepts a contributor
-or an old name, and migration 0068 links the names already saved.
+``contributors`` (emails only for editors), and migration 0068 links the
+names already saved. Plain names are no longer accepted at all; see
+``test_publication_authors_not_accepted.py``.
 """
 
 import importlib
@@ -166,11 +167,11 @@ def _field_errors(payload):
 # --------------------------------------------------------------------------- #
 @pytest.mark.django_db
 class TestSaveContributors:
-    def test_create_links_users_and_clears_names(self, admin, org, priya, ada):
+    def test_create_links_users(self, admin, org, priya, ada):
         result = run(
             CREATE,
             ctx(admin, org),
-            {"input": {"authors": ["ada_k"], "contributorIds": [str(priya.id), str(ada.id)]}},
+            {"input": {"contributorIds": [str(priya.id), str(ada.id)]}},
         )
 
         payload = result.data["createPublication"]
@@ -264,21 +265,14 @@ class TestPublishNeedsPeople:
 
         assert result.data["publishPublication"]["success"] is True
 
-    def test_old_names_alone_still_publish(self, admin, org, ready):
-        publication = _publication(admin, org, ready, authors=["Old Name"])
-
-        result = run(PUBLISH, ctx(admin, org), {"id": str(publication.id)})
-
-        assert result.data["publishPublication"]["success"] is True
-
-    def test_no_people_is_refused_under_the_authors_key(self, admin, org, ready):
+    def test_no_people_is_refused(self, admin, org, ready):
         publication = _publication(admin, org, ready)
 
         result = run(PUBLISH, ctx(admin, org), {"id": str(publication.id)})
 
         payload = result.data["publishPublication"]
         assert payload["success"] is False
-        assert _field_errors(payload) == {"authors"}
+        assert _field_errors(payload) == {"contributors"}
 
     def test_published_cannot_lose_its_last_contributor(self, admin, org, priya, ready):
         publication = _publication(admin, org, ready, status=PublicationStatus.PUBLISHED)
