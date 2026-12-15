@@ -2,8 +2,9 @@
 
 Indexes published events only: name, location, dates, link (``public_id`` /
 ``url_slug``), owner and ``cover_url``. The cover is looked up on Luma every
-time the document is built (``prepare_cover_url``), including the deploy's
-``search_index --populate``; it is display-only (not searchable). The Luma
+time the document is built (``prepare_cover_url``): on every event save and
+whenever the deploy refills this index; it is display-only (not searchable).
+A cover changed on Luma alone shows after the event's next save. The Luma
 embed itself is not indexed; the event page fetches it with ``eventBySlug``.
 """
 
@@ -26,6 +27,11 @@ INDEX.settings(number_of_shards=1, number_of_replicas=0)
 @INDEX.doc_type
 class EventDocument(Document):
     """Elasticsearch document for a published event."""
+
+    # Bump when a change alters what this index stores (fields, analysers,
+    # prepare_* values, which records are indexed): the next deploy then
+    # refills this index. See api/management/commands/refill_search_indexes.py.
+    search_version = 1
 
     name = fields.TextField(
         analyzer=ngram_analyser,

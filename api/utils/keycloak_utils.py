@@ -427,8 +427,11 @@ class KeycloakManager:
                     "keycloak_id": keycloak_id,
                     "username": username,
                     "email": email,
-                    "first_name": user_info.get("given_name", "") or user.first_name,
-                    "last_name": user_info.get("family_name", "") or user.last_name,
+                    # Names come from Keycloak only while ours are empty. A token
+                    # keeps the name it was issued with, so copying it on every
+                    # request undid profile edits made since (#343).
+                    "first_name": user.first_name or user_info.get("given_name", ""),
+                    "last_name": user.last_name or user_info.get("family_name", ""),
                     "is_active": True,
                     "is_staff": "admin" in roles,
                     "is_superuser": "admin" in roles,

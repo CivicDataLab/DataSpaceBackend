@@ -2,7 +2,6 @@ from typing import TYPE_CHECKING, Annotated, Any, List, Optional
 
 import strawberry
 import strawberry_django
-from django.db.models import Q
 from strawberry import Info, auto
 
 from api.models import Organization
@@ -50,21 +49,14 @@ class TypeOrganization(BaseType):
     @strawberry.field(description="Count of published use cases by this organization")
     def published_use_cases_count(self, info: Info) -> int:
         """Get count of published use cases for this organization."""
-        from api.models import UseCase
-        from api.utils.enums import UseCaseStatus
+        from api.utils.organization_contributions import published_use_cases
 
         try:
-            # Count published use cases for this organization
-            # Get use cases through the organization relationship
             org_id = getattr(self, "id", None)
             if not org_id:
                 return 0
 
-            use_cases = UseCase.objects.filter(
-                (Q(organization__id=org_id) | Q(usecaseorganizationrelationship__organization_id=org_id)),  # type: ignore
-                status=UseCaseStatus.PUBLISHED.value,
-            ).distinct()
-            return use_cases.count()
+            return published_use_cases(org_id).count()
         except Exception:
             return 0
 
@@ -73,39 +65,15 @@ class TypeOrganization(BaseType):
     )
     def contributed_sectors_count(self, info: Info) -> int:
         """Get count of sectors that this organization has contributed to."""
-        from api.models import Sector
-        from api.utils.enums import DatasetStatus, UseCaseStatus
+        from api.utils.organization_contributions import contributed_sectors
 
         try:
-            # Get sectors from published datasets
             org_id = getattr(self, "id", None)
             if not org_id:
                 return 0
 
-            dataset_sectors = (
-                Sector.objects.filter(
-                    datasets__organization_id=org_id,  # type: ignore
-                    datasets__status=DatasetStatus.PUBLISHED.value,
-                )
-                .values_list("id", flat=True)
-                .distinct()
-            )
-
-            # Get sectors from published use cases
-            usecase_sectors = (
-                Sector.objects.filter(
-                    usecases__usecaseorganizationrelationship__organization_id=org_id,  # type: ignore
-                    usecases__status=UseCaseStatus.PUBLISHED.value,
-                )
-                .values_list("id", flat=True)
-                .distinct()
-            )
-
-            # Combine and deduplicate sectors
-            sector_ids = set(dataset_sectors)
-            sector_ids.update(usecase_sectors)
-
-            return len(sector_ids)
+            # Includes use cases the organisation owns, not only partner/supporter links.
+            return contributed_sectors(org_id).count()
         except Exception:
             return 0
 

@@ -6,6 +6,7 @@ from django.db.models import Sum
 from django.utils.text import slugify
 
 from api.utils.enums import (
+    ChartStatus,
     DatasetAccessType,
     DatasetLicense,
     DatasetStatus,
@@ -152,12 +153,13 @@ class Dataset(models.Model):
 
     @property
     def has_charts(self) -> bool:
-        """Has charts or chart images.
+        """Has published charts or chart images (draft ones are not shown publicly).
 
         Used in Elasticsearch indexing.
         """
-        has_charts = self.resources.filter(resourcechartdetails__isnull=False).exists()
-        has_chart_images = self.chart_images.exists()
+        published = ChartStatus.PUBLISHED.value
+        has_charts = self.resources.filter(resourcechartdetails__status=published).exists()
+        has_chart_images = self.chart_images.filter(status=published).exists()
         return has_charts or has_chart_images
 
     @property

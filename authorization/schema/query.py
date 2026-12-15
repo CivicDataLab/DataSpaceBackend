@@ -22,6 +22,9 @@ from authorization.types import TypeUser
 
 logger = structlog.getLogger(__name__)
 
+# Most results searchUsers returns (the pickers ask for 8 or 10).
+SEARCH_USERS_MAX = 20
+
 
 @strawberry.type
 class Query:
@@ -155,20 +158,23 @@ class Query:
         id: Optional[strawberry.ID] = None,
         username: Optional[str] = None,
     ) -> Optional[TypeUser]:
-        """Get a user by ID or username."""
+        """A user by ID or username: the caller themselves, or anyone for superusers.
+
+        Login names are often email addresses, so answering for others would
+        tell anyone whether an address has an account.
+        """
+        viewer = info.context.user
+        if not getattr(viewer, "is_authenticated", False):
+            return None
         if id is not None:
-            try:
-                user = User.objects.get(id=id)
-                return TypeUser.from_django(user)
-            except User.DoesNotExist:
-                return None
+            user = User.objects.filter(id=id).first()
         elif username is not None:
-            try:
-                user = User.objects.get(username=username)
-                return TypeUser.from_django(user)
-            except User.DoesNotExist:
-                return None
-        return None
+            user = User.objects.filter(username=username).first()
+        else:
+            return None
+        if user is None or not (viewer.is_superuser or user.pk == viewer.pk):
+            return None
+        return TypeUser.from_django(user)
 
     @strawberry.field(permission_classes=[IsAuthenticated])
     def me(self, info: Info) -> TypeUser:
@@ -182,8 +188,10 @@ class Query:
     ) -> List[TypeUser]:
         """Pick a user to add, by name, username or full email address; signed-in users only.
 
-        Part of an email never matches and results carry no email (except the
-        caller's own), so the search cannot be used to collect addresses.
+        Part of an email never matches, nor part of a login name that is an
+        email address, and results carry no email (except the caller's own), so
+        the search cannot be used to collect addresses (by domain, or letter by
+        letter). At most SEARCH_USERS_MAX results.
         """
         viewer = info.context.user
         if not getattr(viewer, "is_authenticated", False):
@@ -192,9 +200,11 @@ class Query:
             return []
 
         search_term = search_term.strip()
+        limit = min(max(limit or 10, 1), SEARCH_USERS_MAX)
         users = list(
             User.objects.filter(
-                models.Q(username__icontains=search_term)
+                (models.Q(username__icontains=search_term) & ~models.Q(username__contains="@"))
+                | models.Q(username__iexact=search_term)
                 | models.Q(first_name__icontains=search_term)
                 | models.Q(last_name__icontains=search_term)
                 | models.Q(email__iexact=search_term)

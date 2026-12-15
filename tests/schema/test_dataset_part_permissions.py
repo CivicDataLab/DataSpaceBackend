@@ -187,6 +187,13 @@ MUTATIONS = {
 }
 
 
+def publish_charts(w):
+    """Publish the published dataset's chart and image: its draft ones are hidden
+    too (tests/schema/test_draft_charts_hidden.py)."""
+    ResourceChartDetails.objects.filter(id=w.pub_chart.id).update(status="PUBLISHED")
+    ResourceChartImage.objects.filter(id=w.pub_image.id).update(status="PUBLISHED")
+
+
 def untouched(w):
     w.pub_chart.refresh_from_db()
     w.pub_image.refresh_from_db()
@@ -317,6 +324,7 @@ ONES = {
 
 @pytest.mark.parametrize("name", list(LISTS))
 def test_published_lists_stay_public(world, name):
+    publish_charts(world)
     query, _ = LISTS[name]
     r = run(AnonymousUser(), query, d=str(world.published.id))
     assert r.errors is None and len(r.data[name]) == 1
@@ -324,6 +332,7 @@ def test_published_lists_stay_public(world, name):
 
 @pytest.mark.parametrize("name", list(ONES))
 def test_published_items_stay_public(world, name):
+    publish_charts(world)
     query, attr = ONES[name]
     r = run(AnonymousUser(), query, i=str(getattr(world, f"pub_{attr}").id))
     assert r.errors is None and r.data[name]["id"]
@@ -357,6 +366,7 @@ def test_drafts_visible_to_people_who_can_see_the_draft(world, who):
 
 
 def test_all_chart_images_list_hides_drafts(world):
+    publish_charts(world)
     query = "{ resourceChartImages { name } }"
     r = run(AnonymousUser(), query)
     assert r.errors is None and r.data["resourceChartImages"] == [{"name": "pi"}]

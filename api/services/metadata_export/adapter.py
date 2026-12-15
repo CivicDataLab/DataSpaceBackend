@@ -16,6 +16,7 @@ from api.models import Dataset, Resource
 from api.services import metadata_mapping
 from api.services.metadata_export import vocabularies as vocab
 from api.utils.enums import DataType
+from api.utils.user_privacy import public_display_name
 
 EMPTY = (None, "", [], {})
 
@@ -141,7 +142,11 @@ def dataset_to_record(dataset: Dataset) -> Dict[str, Any]:
 
     # Who made the data. For an imported dataset that is the platform author,
     # not the person who clicked import; our organisation stays the publisher.
-    creator = _agent((user.get_full_name() or user.username) if user else None, kind="foaf:Person")
+    # Never the login name itself: it is often an email address (exports are public).
+    creator = _agent(
+        (user.get_full_name() or public_display_name(user.username)) if user else None,
+        kind="foaf:Person",
+    )
     if source and source.source_author:
         creator = _agent(source.source_author, kind="foaf:Agent")
 

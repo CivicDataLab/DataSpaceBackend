@@ -27,6 +27,11 @@ INDEX.settings(number_of_shards=1, number_of_replicas=0)
 class DatasetDocument(Document):
     """Elasticsearch document for Dataset model."""
 
+    # Bump when a change alters what this index stores (fields, analysers,
+    # prepare_* values, which records are indexed): the next deploy then
+    # refills this index. See api/management/commands/refill_search_indexes.py.
+    search_version = 1
+
     metadata = fields.NestedField(
         properties={
             "value": KeywordField(multi=True),

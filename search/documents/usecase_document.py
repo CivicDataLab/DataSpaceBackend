@@ -13,6 +13,7 @@ from api.models import (
     UseCaseMetadata,
 )
 from api.utils.enums import UseCaseStatus
+from api.utils.linked_items import shown_datasets
 from authorization.models import User
 from DataSpace import settings
 from search.documents.analysers import html_strip, ngram_analyser, title_subfields
@@ -24,6 +25,11 @@ INDEX.settings(number_of_shards=1, number_of_replicas=0)
 @INDEX.doc_type
 class UseCaseDocument(Document):
     """Elasticsearch document for UseCase model."""
+
+    # Bump when a change alters what this index stores (fields, analysers,
+    # prepare_* values, which records are indexed): the next deploy then
+    # refills this index. See api/management/commands/refill_search_indexes.py.
+    search_version = 1
 
     public_id = fields.KeywordField()
     url_slug = fields.KeywordField(attr="url_slug")
@@ -163,7 +169,8 @@ class UseCaseDocument(Document):
     def prepare_datasets(self, instance: UseCase) -> List[Dict[str, str]]:
         """Prepare datasets data for indexing."""
         datasets_data = []
-        for dataset in instance.datasets.all():
+        # Search results are public: never carry a linked draft (GHSA-g2vp)
+        for dataset in shown_datasets(instance.datasets, None):
             datasets_data.append(
                 {
                     "title": dataset.title or "",  # type: ignore

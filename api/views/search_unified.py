@@ -18,6 +18,7 @@ from api.utils.search_cache import SEARCH_CACHE_VERSION_KEY
 from api.utils.search_pagination import PaginationError, parse_pagination
 from api.utils.search_query import sdg_codes
 from api.utils.telemetry_utils import trace_method
+from api.utils.user_privacy import public_login_name
 from DataSpace import settings
 from search.documents import (
     AIModelDocument,
@@ -115,8 +116,13 @@ class UnifiedSearchResultSerializer(serializers.Serializer):
     homepage = serializers.CharField(required=False)
     bio = serializers.CharField(required=False)
     profile_picture = serializers.CharField(required=False)
-    username = serializers.CharField(required=False)
+    # Public results: never a login name that is an email address.
+    username = serializers.SerializerMethodField()
     full_name = serializers.CharField(required=False)
+
+    def get_username(self, obj: Any) -> str:
+        value = obj.get("username") if isinstance(obj, dict) else getattr(obj, "username", None)
+        return public_login_name(str(value or ""))
 
 
 class UnifiedSearch(APIView):

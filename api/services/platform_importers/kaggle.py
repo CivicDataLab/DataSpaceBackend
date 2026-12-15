@@ -10,6 +10,7 @@ useful for datasets the account can see but the public cannot.
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -135,7 +136,7 @@ class KaggleImporter(PlatformImporter):
         return out[:30]
 
     @staticmethod
-    def _first_version_date(meta: Dict[str, Any]):
+    def _first_version_date(meta: Dict[str, Any]) -> Optional[datetime]:
         """Kaggle has no created date. The earliest version's date is the same thing,
         but the view only lists recent versions for datasets with many, so use it
         only when the list is complete."""
@@ -143,6 +144,6 @@ class KaggleImporter(PlatformImporter):
         current = meta.get("currentVersionNumber")
         if not versions or (isinstance(current, int) and len(versions) < current):
             return None
-        dates = [parse_iso_datetime(v.get("creationDate")) for v in versions]
-        dates = [d for d in dates if d is not None]
+        parsed = [parse_iso_datetime(v.get("creationDate")) for v in versions]
+        dates = [d for d in parsed if d is not None]
         return min(dates) if dates else None

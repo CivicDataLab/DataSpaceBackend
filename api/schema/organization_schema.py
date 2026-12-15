@@ -178,8 +178,10 @@ class Mutation:
                 get_data=lambda result, **kwargs: {
                     "organization_name": result.name,
                     "organization_id": str(result.id),
+                    # Names only: values can be uploaded files, which the
+                    # activity's JSON column cannot store
                     "updated_fields": {
-                        k: v
+                        k: True
                         for k, v in vars(kwargs.get("input")).items()
                         if not k.startswith("_")
                         and v is not strawberry.UNSET
@@ -268,7 +270,7 @@ class Mutation:
                     user_org = OrganizationMembership.objects.get(
                         user=user, organization=organization
                     )
-                    if user_org.role != "admin":
+                    if user_org.role.name != "admin":
                         raise ValueError(
                             "You don't have permission to delete this organization"
                         )

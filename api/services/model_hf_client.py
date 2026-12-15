@@ -97,7 +97,10 @@ class ModelHFClient:
     def _load_pipeline(self) -> Any:
         """Initialize a Hugging Face pipeline."""
         framework = self.provider.framework or "pt"
-        return pipeline(
+        # transformers types pipeline() with one overload per task name as a Literal; task
+        # comes from task_map at runtime and includes aliases with no overload
+        # ("sentiment-analysis", "ner", "text-to-speech"), so no overload can match.
+        return pipeline(  # type: ignore[call-overload]
             task=self.task_map.get(self.model.model_type, "text-generation"),
             model=self.provider.provider_model_id,
             framework=framework,

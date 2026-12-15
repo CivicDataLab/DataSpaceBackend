@@ -4,8 +4,8 @@ luma_cover
 Look up the cover image of a Luma event from its stored embed URL.
 
 Used while building the event search document, so every index write
-(publish, edit, ``search_index --populate`` on deploy) asks Luma afresh; no
-value is carried over from a previous index.
+(publish, edit, or a deploy refill after an event search_version bump) asks
+Luma afresh; no value is carried over from a previous index.
 
 - The event id is taken from our own stored embed ``src``
   (``…/embed/event/evt-…``) and must match a strict pattern.

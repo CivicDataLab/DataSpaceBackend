@@ -58,6 +58,7 @@ Add screenshots to help explain your changes.
 - [ ] Any dependent changes have been merged and published in downstream modules
 - [ ] I have run `black .`, `isort .`, and `flake8` and fixed any issues
 - [ ] Database migrations are included (if applicable)
+- [ ] Does this change what is stored in search? If yes, `search_version` is bumped on each affected document in `search/documents/` (deploys refill only those indexes). This includes changes outside that folder that feed search entries, e.g. `api/utils/linked_items.py` or `api/utils/organization_contributions.py`.
 
 ## Additional Notes
 

@@ -9,7 +9,7 @@ from strawberry.types import Info
 from api.models import Metadata
 from api.types.type_metadata import TypeMetadata
 from api.utils.graphql_telemetry import trace_resolver
-from authorization.permissions import IsAuthenticated
+from authorization.permissions import IsAuthenticated, IsSuperuser
 
 
 @strawberry_django.input(Metadata, fields="__all__")
@@ -50,14 +50,17 @@ class Query:
 class Mutation:
     """Mutations for metadata."""
 
-    create_metadata: TypeMetadata = strawberry_django.mutations.create(MetadataInput)
+    # Metadata fields are platform-wide: every organisation's forms use them.
+    create_metadata: TypeMetadata = strawberry_django.mutations.create(
+        MetadataInput, permission_classes=[IsAuthenticated, IsSuperuser]
+    )
     update_metadata: TypeMetadata = strawberry_django.mutations.update(
-        MetadataInputPartial
+        MetadataInputPartial, permission_classes=[IsAuthenticated, IsSuperuser]
     )
 
     @strawberry_django.mutation(
         handle_django_errors=False,
-        permission_classes=[IsAuthenticated],
+        permission_classes=[IsAuthenticated, IsSuperuser],
     )
     @trace_resolver(
         name="delete_metadata",

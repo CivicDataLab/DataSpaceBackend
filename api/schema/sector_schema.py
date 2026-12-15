@@ -11,6 +11,7 @@ from strawberry_django.pagination import OffsetPaginationInput
 from api.models import Sector
 from api.types.type_sector import SectorFilter, SectorOrder, TypeSector
 from api.utils.enums import DatasetStatus
+from authorization.permissions import IsAuthenticated, IsSuperuser
 
 
 @strawberry.input
@@ -78,7 +79,9 @@ class Query:
 
 @strawberry.type
 class Mutation:
-    @strawberry_django.mutation(handle_django_errors=True)
+    @strawberry_django.mutation(
+        handle_django_errors=True, permission_classes=[IsAuthenticated, IsSuperuser]
+    )
     def create_sector(self, info: Info, input: SectorInput) -> TypeSector:
         """Create a new sector."""
         # Create a new sector with the provided name and description
@@ -102,7 +105,9 @@ class Mutation:
 
         return TypeSector.from_django(sector)
 
-    @strawberry_django.mutation(handle_django_errors=True)
+    @strawberry_django.mutation(
+        handle_django_errors=True, permission_classes=[IsAuthenticated, IsSuperuser]
+    )
     def update_sector(
         self, info: Info, input: SectorInputPartial
     ) -> Optional[TypeSector]:
@@ -138,7 +143,9 @@ class Mutation:
         except Sector.DoesNotExist:
             raise ValueError(f"Sector with ID {input.id} does not exist.")
 
-    @strawberry_django.mutation(handle_django_errors=False)
+    @strawberry_django.mutation(
+        handle_django_errors=False, permission_classes=[IsAuthenticated, IsSuperuser]
+    )
     def delete_sector(self, info: Info, sector_id: uuid.UUID) -> bool:
         """Delete a sector."""
         try:

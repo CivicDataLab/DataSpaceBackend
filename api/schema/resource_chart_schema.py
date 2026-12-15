@@ -22,8 +22,8 @@ from api.types.type_resource_chart import ChartResponse, TypeResourceChart
 from api.types.type_resource_chart_image import TypeResourceChartImage
 from api.utils.dataset_access import (
     ChangeDatasetPartPermission,
-    can_view_dataset,
-    viewable_datasets_q,
+    can_view_chart,
+    visible_charts_q,
 )
 from api.utils.enums import AggregateType, ChartStatus, ChartTypes
 from api.utils.graphql_telemetry import trace_resolver
@@ -91,7 +91,7 @@ class Query:
     @strawberry_django.field
     def charts_details(self, info: Info, dataset_id: uuid.UUID) -> List[TypeResourceChart]:
         charts = ResourceChartDetails.objects.filter(resource__dataset_id=dataset_id).filter(
-            viewable_datasets_q(info.context.user, prefix="resource__dataset__")
+            visible_charts_q(info.context.user, "resource__dataset__")
         )
         return [TypeResourceChart.from_django(chart) for chart in charts]
 
@@ -100,7 +100,7 @@ class Query:
         chart = ResourceChartDetails.objects.select_related("resource__dataset").get(
             id=chart_details_id
         )
-        if not can_view_dataset(info.context.user, chart.resource.dataset):
+        if not can_view_chart(info.context.user, chart.status, chart.resource.dataset):
             # Same answer as a missing ID.
             raise ResourceChartDetails.DoesNotExist(
                 "ResourceChartDetails matching query does not exist."

@@ -24,6 +24,7 @@ from snapshot_selenium import snapshot
 from api.models import Resource, ResourceChartDetails, ResourceChartImage
 from api.types.type_resource_chart import chart_base
 from api.utils.enums import DataType
+from api.utils.storage import attachment_url
 
 
 @sync_to_async
@@ -69,26 +70,18 @@ def get_resource_response(
     if not file_details or not file_details.file:
         return JsonResponse({"error": "File not found"}, status=404)
 
-    # Stream from storage instead of reading the whole object into memory.
-    response = FileResponse(file_details.file.open("rb"), content_type="application/octet-stream")
+    basename = str(file_details.file.name).split("/")[-1] or f"resource_{resource.name}.csv"
 
-    # Handle filename and basename explicitly
-    default_name = f"resource_{resource.name}.csv"
-    if file_details.file.name:
-        filename = str(file_details.file.name)
-        # Get last part of path, fallback to default if empty
-        parts = filename.split("/")
-        basename = parts[-1] if parts else default_name
-    else:
-        basename = default_name
+    # Dataset files can be large: send the client to a presigned S3 URL instead
+    # of streaming the bytes through an app worker.
+    response = HttpResponseRedirect(attachment_url(file_details.file, basename))
+    # The URL expires in minutes and each hit counts as a download: never cache it.
+    response["Cache-Control"] = "no-store"
 
-    # Increment download count
     resource.download_count += 1
-    resource.save()
+    resource.save(update_fields=["download_count"])
 
     _track_download(resource, request)
-
-    response["Content-Disposition"] = f'attachment; filename="{basename}"'
     return response
 
 
@@ -158,9 +151,9 @@ async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpRespon
                 return response
 
             except ObjectDoesNotExist:
-                return HttpResponse("Chart not found", content_type="text/plain")
+                return JsonResponse({"error": "Chart not found"}, status=404)
 
-        return HttpResponse("Invalid type", content_type="text/plain")
+        return JsonResponse({"error": "Unknown download type"}, status=404)
     except RuntimeError as e:
         if "no running event loop" in str(e):
             import asyncio

@@ -30,6 +30,7 @@ from api.utils.enums import (
     PublicationStatus,
     UseCaseStatus,
 )
+from api.utils.linked_items import shown_datasets, viewer
 from api.utils.qs_utils import StatusCount
 from authorization.types import TypeUser
 
@@ -82,11 +83,10 @@ class TypeUseCase(BaseType):
         return self.organization is None
 
     @strawberry.field(description="Get datasets associated with this use case.")
-    def datasets(self) -> Optional[List["TypeDataset"]]:
-        """Get datasets associated with this use case."""
+    def datasets(self, info: Info) -> Optional[List["TypeDataset"]]:
+        """Get datasets associated with this use case that the reader may see."""
         try:
-            # Return raw Django objects and let Strawberry handle conversion
-            queryset = self.datasets.all()  # type: ignore
+            queryset = shown_datasets(self.datasets, viewer(info))  # type: ignore
             if not queryset.exists():
                 return []
             return TypeDataset.from_django_list(queryset)
@@ -97,7 +97,7 @@ class TypeUseCase(BaseType):
     def dataset_count(self: "TypeUseCase", info: Info) -> int:
         """Get the count of datasets associated with this use case."""
         try:
-            return self.datasets.count()  # type: ignore
+            return shown_datasets(self.datasets, viewer(info)).count()  # type: ignore
         except Exception:
             return 0
 
@@ -112,10 +112,11 @@ class TypeUseCase(BaseType):
             return []
 
     @strawberry.field(description="Get publishers associated with this use case.")
-    def publishers(self) -> Optional[List["TypeOrganization"]]:
+    def publishers(self, info: Info) -> Optional[List["TypeOrganization"]]:
         """Get publishers associated with this use case."""
         try:
-            queryset = Organization.objects.filter(datasets__in=self.datasets.all()).distinct()  # type: ignore
+            datasets = shown_datasets(self.datasets, viewer(info))  # type: ignore
+            queryset = Organization.objects.filter(datasets__in=datasets).distinct()
             if not queryset.exists():
                 return []
             return TypeOrganization.from_django_list(queryset)

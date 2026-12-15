@@ -8,7 +8,7 @@ import strawberry
 import strawberry_django
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Count, QuerySet
+from django.db.models import Count, Q, QuerySet
 from strawberry.permission import BasePermission
 from strawberry.types import Info
 from strawberry_django.pagination import OffsetPaginationInput
@@ -46,7 +46,11 @@ from api.types.type_prompt_metadata import TypePromptDataset, prompt_task_type_e
 from api.types.type_resource import TypeResource
 from api.types.type_resource_chart import TypeResourceChart
 from api.types.type_resource_chart_image import TypeResourceChartImage
-from api.utils.dataset_access import ChangeDatasetPartPermission, can_change_dataset
+from api.utils.dataset_access import (
+    ChangeDatasetPartPermission,
+    can_change_dataset,
+    visible_charts_q,
+)
 from api.utils.enums import (
     DatasetAccessType,
     DatasetLicense,
@@ -590,16 +594,21 @@ class Query:
         if dataset_id:
             try:
                 dataset = Dataset.objects.get(id=dataset_id)
-                # Fetch ResourceChartImage for the dataset
+                # Fetch ResourceChartImage for the dataset; draft and unpublished
+                # charts only for people working on it (the dataset page is public)
                 chart_images = list(
-                    ResourceChartImage.objects.filter(dataset_id=dataset_id).order_by("modified")
+                    ResourceChartImage.objects.filter(dataset_id=dataset_id)
+                    .filter(visible_charts_q(user, "dataset__"))
+                    .order_by("modified")
                 )
                 resource_ids = Resource.objects.filter(dataset_id=dataset_id).values_list(
                     "id", flat=True
                 )
+                chart_filter = visible_charts_q(user, "resource__dataset__")
             except Dataset.DoesNotExist:
                 raise ValueError(f"Dataset with ID {dataset_id} does not exist.")
         else:
+            chart_filter = Q()  # the caller's own or organisation's charts
             organization = info.context.context.get("organization")
             if organization:
                 chart_images = list(
@@ -622,7 +631,9 @@ class Query:
 
         # Fetch ResourceChartDetails based on the related Resources
         chart_details = list(
-            ResourceChartDetails.objects.filter(resource_id__in=resource_ids).order_by("modified")
+            ResourceChartDetails.objects.filter(resource_id__in=resource_ids)
+            .filter(chart_filter)
+            .order_by("modified")
         )
 
         # Convert to Strawberry types after getting lists
