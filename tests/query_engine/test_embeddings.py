@@ -140,11 +140,16 @@ class TestEmbedQuery:
         assert first == second and len(seen) == 1
 
     def test_a_cache_outage_just_misses(self, monkeypatch: Any) -> None:
-        def broken(*args: Any, **kwargs: Any) -> None:
-            raise ConnectionError("redis down")
+        class BrokenCache:
+            def get(self, *args: Any, **kwargs: Any) -> None:
+                raise ConnectionError("redis down")
 
-        monkeypatch.setattr(embeddings.cache, "get", broken)
-        monkeypatch.setattr(embeddings.cache, "set", broken)
+            def set(self, *args: Any, **kwargs: Any) -> None:
+                raise ConnectionError("redis down")
+
+        # Swap the module's cache for a broken one; patching methods on Django's
+        # cache proxy can't be undone cleanly (pytest >= 9.2 deletes them instead).
+        monkeypatch.setattr(embeddings, "cache", BrokenCache())
         client, seen = recording(vectors_for)
         assert embed_query("rainfall", client=client) == [1.0] * 4
         assert len(seen) == 1
