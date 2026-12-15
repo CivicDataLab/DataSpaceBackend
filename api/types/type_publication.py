@@ -156,7 +156,8 @@ class TypePublication(BaseType):
     public_id: str
     status: publication_status
     authors: List[str] = strawberry_django.field(
-        description="Old saved author names; use contributors."
+        description="Old saved author names; no longer set. Use contributors.",
+        deprecation_reason="No longer set; use contributors.",
     )
     publication_date: Optional[date]
     license: publication_license

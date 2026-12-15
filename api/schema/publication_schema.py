@@ -72,12 +72,9 @@ class CreatePublicationInput:
 
     title: Optional[str] = None
     description: Optional[str] = None
-    authors: Optional[List[str]] = strawberry.field(
-        default=None, description="Old author names; send contributorIds instead."
-    )
     contributor_ids: Optional[List[strawberry.ID]] = strawberry.field(
         default=None,
-        description="User ids of the contributors. When sent, author names are cleared.",
+        description="User ids of the contributors.",
     )
     publication_date: Optional[datetime.date] = None
     license: Optional[publication_license] = None
@@ -99,9 +96,6 @@ class UpdatePublicationInput:
     id: uuid.UUID
     title: Optional[str] = strawberry.UNSET
     description: Optional[str] = strawberry.UNSET
-    authors: Optional[List[str]] = strawberry.field(
-        default=strawberry.UNSET, description="Old author names; send contributorIds instead."
-    )
     contributor_ids: Optional[List[strawberry.ID]] = strawberry.field(
         default=strawberry.UNSET,
         description=(
@@ -291,7 +285,6 @@ class Mutation:
             organization=organization,
             title=input.title or "",
             description=input.description,
-            authors=input.authors,
             publication_date=input.publication_date,
             license_value=input.license.value if input.license else None,
             resource_type=resource_type,
@@ -511,8 +504,6 @@ def _update_kwargs(input: UpdatePublicationInput) -> dict:
         kwargs["title"] = input.title
     if input.description is not strawberry.UNSET:
         kwargs["description"] = input.description
-    if input.authors is not strawberry.UNSET:
-        kwargs["authors"] = input.authors
     if input.publication_date is not strawberry.UNSET:
         kwargs["publication_date"] = input.publication_date
     if input.license is not strawberry.UNSET:

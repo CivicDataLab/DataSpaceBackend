@@ -48,7 +48,7 @@ create = gql(
         "input": {
             "title": "Journey Findings",
             "description": "A journey-test resource.",
-            "authors": ["Journey Bot"],
+            "contributorIds": [os.environ.get("TEST_CONTRIBUTOR_ID", "REPLACE_ME")],
             "publicationDate": "2024-01-01",
             "license": "CC_BY_4_0_ATTRIBUTION",
             "resourceTypeId": os.environ.get("TEST_RESOURCE_TYPE_ID", "REPLACE_ME"),
