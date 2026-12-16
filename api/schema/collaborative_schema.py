@@ -110,8 +110,9 @@ class CollaborativeInputPartial:
     """Input type for collaborative updates."""
 
     id: str
-    logo: Optional[Upload] = strawberry.field(default=None)
-    cover_image: Optional[Upload] = strawberry.field(default=None)
+    # UNSET by default so that an explicit null (remove) differs from not sent (keep)
+    logo: Optional[Upload] = strawberry.field(default=strawberry.UNSET)
+    cover_image: Optional[Upload] = strawberry.field(default=strawberry.UNSET)
     title: Optional[str] = None
     slug: Optional[str] = None
     summary: Optional[str] = None
@@ -555,9 +556,10 @@ class Mutation:
             date_message = date_order_error(collaborative.started_on, collaborative.completed_on)
             if date_message:
                 raise ValueError(date_message)
-        if data.logo is not None and data.logo is not strawberry.UNSET:
+        # A file replaces the image, null removes it
+        if data.logo is not strawberry.UNSET:
             collaborative.logo = data.logo
-        if data.cover_image is not None and data.cover_image is not strawberry.UNSET:
+        if data.cover_image is not strawberry.UNSET:
             collaborative.cover_image = data.cover_image
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
