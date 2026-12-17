@@ -44,6 +44,16 @@ def _use_case_directory_path(uc: Any, filename: str) -> str:
     return _public_path("use_cases", uc.url_slug, "logo", filename)
 
 
+def _collaborative_logo_path(collaborative: Any, filename: str) -> str:
+    """Path for a collaborative's logo."""
+    return _public_path("collaboratives", collaborative.url_slug, "logo", filename)
+
+
+def _collaborative_cover_path(collaborative: Any, filename: str) -> str:
+    """Path for a collaborative's cover image."""
+    return _public_path("collaboratives", collaborative.url_slug, "cover", filename)
+
+
 def _dataspace_directory_path(ds: Any, filename: str) -> str:
     """Path for a dataspace's logo."""
     return _public_path("dataspaces", (ds.slug or "")[:SHORT_SLUG_LENGTH], "logo", filename)

@@ -16,6 +16,7 @@ from django.core.files.base import ContentFile
 
 from api.models import (
     Catalog,
+    Collaborative,
     DataSpace,
     Organization,
     Publication,
@@ -60,6 +61,14 @@ class TestNewUploads:
         assert re.fullmatch(
             f"assets/use_cases/{use_case.url_slug}/logo_{ID}.png", use_case.logo.name
         )
+
+    def test_collaborative_logo_and_cover_have_their_own_folder(self, owner: User) -> None:
+        item = Collaborative.objects.create(
+            title="Flood", user=owner, logo=_file(), cover_image=_file()
+        )
+        folder = f"assets/collaboratives/{item.url_slug}"
+        assert re.fullmatch(f"{folder}/logo_{ID}.png", item.logo.name)
+        assert re.fullmatch(f"{folder}/cover_{ID}.png", item.cover_image.name)
 
     def test_publication_file_gets_a_long_unguessable_id(self) -> None:
         publication = Publication.objects.create(title="Report")
