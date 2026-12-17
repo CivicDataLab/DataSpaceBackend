@@ -150,12 +150,24 @@ def index_resource_data(
     return new_row
 
 
-def query_resource_data(resource: Resource, query: str) -> Optional[pd.DataFrame]:
-    """Query data from a resource's indexed table."""
+def query_resource_data(
+    resource: Resource, query: str, params: Optional[List[Any]] = None
+) -> Optional[pd.DataFrame]:
+    """Query data from a resource's indexed table.
+
+    ``params`` bind to ``%s`` placeholders. Any other ``%`` in the query, such as
+    a column named ``Literacy rate (%)``, is doubled first: with parameters,
+    psycopg2 interpolates every ``%`` in the statement.
+    """
     try:
         data_table = ResourceDataTable.objects.get(resource=resource)
+        sql = query.replace("{{table}}", f'"{data_table.table_name}"')
         with connections[DATA_DB].cursor() as cursor:
-            cursor.execute(query.replace("{{table}}", f'"{data_table.table_name}"'))
+            if params:
+                sql = sql.replace("%", "%%").replace("%%s", "%s")
+                cursor.execute(sql, params)
+            else:
+                cursor.execute(sql)
             columns = [desc[0] for desc in cursor.description]
             data = cursor.fetchall()
             return pd.DataFrame(data, columns=columns)

@@ -54,6 +54,15 @@ def test_every_reader_works_on_a_new_table_with_a_percent_header(add_resource: A
     assert chart is not None
     assert chart.values.tolist() == [["Jorhat", 85.25]]
 
+    # Parameters must bind, including when a selected column contains "%".
+    chart = query_resource_data(
+        resource,
+        'SELECT district, "Literacy rate (%)" FROM {{table}} WHERE year = %s',
+        [2022],
+    )
+    assert chart is not None
+    assert chart.values.tolist() == [["Jorhat", 85.25]]
+
     # With no column rows, the column list falls back to the table itself.
     ResourceSchema.objects.filter(resource=resource).delete()
     assert get_resource_columns(resource) == COLUMNS
