@@ -6,6 +6,7 @@ from api.signals import (
     data_table_signals,
     dataset_signals,
     event_signals,
+    media_signals,
     publication_signals,
     usecase_signals,
 )

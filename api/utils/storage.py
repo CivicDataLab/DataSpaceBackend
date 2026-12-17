@@ -5,14 +5,18 @@ They are callables, not instances, so migrations record a function reference
 instead of bucket settings, and tests can swap the backend through STORAGES.
 """
 
-from typing import Any, Dict
+from typing import Any, Dict, Type
 
+import structlog
 from django.core.files.storage import Storage, storages
+from django.db import models, transaction
 from django.db.models.fields.files import FieldFile
 from django.utils.http import content_disposition_header
 from storages.backends.s3 import S3Storage
 
 from api.utils.file_paths import ASSETS_FOLDER
+
+logger = structlog.getLogger(__name__)
 
 # Folder prefixes from the on-disk era, when MEDIA_ROOT was files/public and the
 # upload_to helpers added their own "files/..." on top. The S3 storages already
@@ -47,6 +51,29 @@ def public_storage() -> Storage:
 def private_storage() -> Storage:
     """Storage for gated files: short-lived presigned URLs only."""
     return storages["private"]
+
+
+def delete_on_commit(model: Type[models.Model], field: models.FileField, name: str) -> None:
+    """Delete a stored file once the transaction commits, unless another row uses it.
+
+    The row is already gone by then, so a storage error is logged with the file's
+    name for a manual clean-up instead of failing the request.
+    """
+
+    def remove() -> None:
+        try:
+            if model._default_manager.filter(**{field.name: name}).exists():
+                logger.warning("stored_file_kept_still_used", model=model._meta.label, name=name)
+                return
+            field.storage.delete(name)
+        except Exception as error:
+            logger.error(
+                "stored_file_removal_failed", model=model._meta.label, name=name, error=str(error)
+            )
+            return
+        logger.info("stored file removed", model=model._meta.label, name=name)
+
+    transaction.on_commit(remove)
 
 
 def attachment_url(file: FieldFile, filename: str) -> str:
