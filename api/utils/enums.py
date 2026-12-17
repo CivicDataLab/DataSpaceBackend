@@ -322,6 +322,23 @@ class EventStatus(models.TextChoices):
     PUBLISHED = "PUBLISHED"
 
 
+class AssetStatus(models.TextChoices):
+    PENDING = "PENDING"
+    READY = "READY"
+
+
+class AssetUsage(models.TextChoices):
+    """Where an uploaded image is used; the lowercase value is its folder in storage."""
+
+    DATASETS = "DATASETS"
+    USE_CASES = "USE_CASES"
+    COLLABORATIVES = "COLLABORATIVES"
+    PUBLICATIONS = "PUBLICATIONS"
+    AI_MODELS = "AI_MODELS"
+    EVENTS = "EVENTS"
+    ORGANIZATIONS = "ORGANIZATIONS"
+
+
 class PublicationBlockType(models.TextChoices):
     FILE = "FILE"
     YOUTUBE = "YOUTUBE"

@@ -5,15 +5,38 @@ They are callables, not instances, so migrations record a function reference
 instead of bucket settings, and tests can swap the backend through STORAGES.
 """
 
+from typing import Any, Dict
+
 from django.core.files.storage import Storage, storages
 from django.db.models.fields.files import FieldFile
 from django.utils.http import content_disposition_header
 from storages.backends.s3 import S3Storage
 
+from api.utils.file_paths import ASSETS_FOLDER
+
 # Folder prefixes from the on-disk era, when MEDIA_ROOT was files/public and the
 # upload_to helpers added their own "files/..." on top. The S3 storages already
 # put every key under <env>/public or <env>/private, so these only repeat it.
 _LEGACY_PREFIXES = ("files/public/", "files/")
+
+# Names under assets/ are unique per upload, so their content never changes and is safe to cache.
+# One day, not "immutable": the CDN keeps serving a deleted file until its copy expires.
+ASSET_CACHE_CONTROL = "public, max-age=86400"
+
+
+class PublicS3Storage(S3Storage):
+    """Public media, served by the CDN in STORAGE_PUBLIC_BASE_URL when it is set.
+
+    Only names under assets/ get a Cache-Control header. Files from older layouts
+    keep the user's filename, which can be reused for different content.
+    """
+
+    def get_object_parameters(self, name: str) -> Dict[str, Any]:
+        parameters: Dict[str, Any] = super().get_object_parameters(name)
+        # S3Storage passes the full key here, location included.
+        if name.startswith(self._normalize_name(ASSETS_FOLDER) + "/"):
+            parameters["CacheControl"] = ASSET_CACHE_CONTROL
+        return parameters
 
 
 def public_storage() -> Storage:

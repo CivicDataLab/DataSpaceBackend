@@ -9,6 +9,7 @@ from strawberry_django.optimizer import DjangoOptimizerExtension
 
 import api.schema.access_model_schema
 import api.schema.aimodel_schema
+import api.schema.asset_schema
 import api.schema.collaborative_schema
 import api.schema.dataset_schema
 import api.schema.dataspace_schema
@@ -110,6 +111,7 @@ Mutation = merge_types(
         api.schema.publication_schema.Mutation,
         api.schema.event_schema.Mutation,
         api.schema.platform_import_schema.Mutation,
+        api.schema.asset_schema.Mutation,
         AuthMutation,
     ),
 )

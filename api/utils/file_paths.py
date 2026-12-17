@@ -2,6 +2,8 @@ import os
 import uuid
 from typing import Any, Optional
 
+from django.utils.text import slugify
+
 # Names are relative to the storage, which already prefixes every key with
 # <env>/public or <env>/private; see api/utils/storage.py.
 #
@@ -15,6 +17,8 @@ from typing import Any, Optional
 
 ASSETS_FOLDER = "assets"
 SHORT_ID_LENGTH = 12
+# Room for a record's url_slug (50 characters of title, a dash and its public id).
+ASSET_SLUG_LENGTH = 75
 # These logo columns hold 100 characters, so a long slug must not crowd out the id.
 SHORT_SLUG_LENGTH = 50
 
@@ -64,6 +68,17 @@ def _publication_block_directory_path(block: Any, filename: str) -> str:
     """
     return _public_path(
         "publications", block.publication.url_slug, "file", filename, uuid.uuid4().hex
+    )
+
+
+def _asset_directory_path(asset: Any, filename: str) -> str:
+    """Path for an image the frontend uploads, in the folder of the item that uses it.
+
+    ``asset.name`` is the item's URL slug (or title) as the frontend sent it.
+    """
+    slug = slugify(asset.name)[:ASSET_SLUG_LENGTH].strip("-_")
+    return _public_path(
+        asset.used_in.lower(), slug, "image", filename, asset.id.hex[:SHORT_ID_LENGTH]
     )
 
 
