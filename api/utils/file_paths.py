@@ -12,7 +12,7 @@ from django.utils.text import slugify
 #
 # The id is new for every upload, so a name never points at different content and
 # the CDN can cache it. Each row stores its file's full name, so files saved under
-# an older layout are still read.
+# an older layout are still read; move_media_to_new_layout copies them over.
 #
 # Migrations refer to these functions by name: don't rename or remove them.
 
