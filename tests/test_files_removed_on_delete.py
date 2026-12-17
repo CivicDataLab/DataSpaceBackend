@@ -21,7 +21,6 @@ from api.models import (
     Collaborative,
     Dataset,
     Organization,
-    PublicationBlock,
     Resource,
     ResourceChartImage,
     ResourceFileDetails,
@@ -75,7 +74,7 @@ def test_every_model_with_files_is_covered() -> None:
         for model in apps.get_models()
         if any(isinstance(field, models.FileField) for field in model._meta.concrete_fields)
     }
-    assert with_files == {*FILE_OWNERS, Asset, PublicationBlock}
+    assert with_files == {*FILE_OWNERS, Asset}
 
 
 def test_dataset_takes_its_files_and_chart_images(delete: Callable[[Any], None]) -> None:

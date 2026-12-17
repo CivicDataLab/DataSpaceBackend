@@ -16,7 +16,7 @@ name and can then be taken by another one, so its images are found by the
 organization they were uploaded for.
 
 Files go after the transaction commits, so a rolled-back change loses nothing.
-``PublicationBlock`` and ``Asset`` files have their own handlers.
+``Asset`` files have their own handler.
 """
 
 from typing import Any, Dict, FrozenSet, List, Optional, Type, cast
@@ -34,6 +34,7 @@ from api.models import (
     Event,
     Organization,
     Publication,
+    PublicationBlock,
     ResourceChartImage,
     ResourceFileDetails,
     UseCase,
@@ -47,6 +48,7 @@ FILE_OWNERS: List[Type[models.Model]] = [
     Collaborative,
     DataSpace,
     Organization,
+    PublicationBlock,
     ResourceChartImage,
     ResourceFileDetails,
     UseCase,

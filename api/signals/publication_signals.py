@@ -1,13 +1,10 @@
 """
 publication_signals
 ────────────────────
-Two jobs. First, keep a Resource's stored files from leaking: when a content
-block is deleted — directly, or by the FK cascade when its parent publication is
-deleted — its file is removed from disk. Second, keep search honest: publishing
-a resource adds it to the index, unpublishing or deleting it removes it, so a
-draft is never searchable, followed by a search-cache bump so listings do not
-serve a stale page. (Django's ORM never deletes a file on its own, so
-``Resource`` today leaks files on delete; we intentionally don't repeat that.)
+Keep search honest: publishing a resource adds it to the index, unpublishing or
+deleting it removes it, so a draft is never searchable, followed by a
+search-cache bump so listings do not serve a stale page. A content block's
+stored file is removed by api/signals/media_signals.py.
 """
 
 from typing import Any
@@ -16,20 +13,12 @@ import structlog
 from django.db.models.signals import post_delete, pre_save
 from django.dispatch import receiver
 
-from api.models import Publication, PublicationBlock
+from api.models import Publication
 from api.utils.enums import PublicationStatus
 from api.utils.search_cache import invalidate_search_cache
 from search.documents import PublicationDocument
 
 logger = structlog.getLogger(__name__)
-
-
-@receiver(post_delete, sender=PublicationBlock)
-def remove_publication_block_file(sender: Any, instance: PublicationBlock, **kwargs: Any) -> None:
-    """Delete a removed block's file from storage."""
-    if instance.file:
-        instance.file.delete(save=False)
-        logger.info("publication block file removed", block_id=str(instance.id))
 
 
 def _should_be_indexed(instance: Publication) -> bool:
