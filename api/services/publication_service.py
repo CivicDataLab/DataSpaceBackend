@@ -71,7 +71,6 @@ def validate_publication_metadata(
     *,
     title: Optional[str],
     description: Optional[str],
-    authors: Optional[List[str]],
     publication_date: Any,
     license_value: Optional[str],
     resource_type_id: Any,
@@ -82,9 +81,9 @@ def validate_publication_metadata(
 ) -> ResourceType:
     """Validate a resource's metadata at the publish boundary.
 
-    Enforces the required fields (title, description, at least one contributor
-    or saved author name, publication_date, license, an active resource type,
-    at least one sector and one geography),
+    Enforces the required fields (title, description, at least one contributor,
+    publication_date, license, an active resource type, at least one sector and
+    one geography),
     the controlled license vocabulary, and the optional external link's URL
     shape. Raises a field-keyed ``ValidationError`` on any problem and returns
     the resolved active ``ResourceType`` on success. Draft create/update does
@@ -96,10 +95,10 @@ def validate_publication_metadata(
         errors["title"] = ["Title is required."]
     if not description or not description.strip():
         errors["description"] = ["Description is required."]
-    # Keyed "authors" until every client moves to contributors (the test repo
-    # checks this key); old publications may still have only names.
-    if not contributor_count and not _clean_authors(authors):
-        errors["authors"] = ["At least one author is required."]
+    # Saved author names no longer count: they link to no user, so the page
+    # cannot show them as contributors.
+    if not contributor_count:
+        errors["contributors"] = ["At least one contributor is required."]
     if publication_date is None:
         errors["publication_date"] = ["Publication date is required."]
     _check_limits(
@@ -107,7 +106,6 @@ def validate_publication_metadata(
         title=title,
         description=description,
         publication_date=publication_date,
-        authors=authors,
     )
     if not sector_ids:
         errors["sectors"] = ["At least one sector is required."]
@@ -155,7 +153,6 @@ def create_publication(
     organization: Any,
     title: str = "",
     description: Optional[str] = None,
-    authors: Optional[List[str]] = None,
     publication_date: Any = None,
     license_value: Optional[str] = None,
     resource_type: Optional[ResourceType] = None,
@@ -166,9 +163,8 @@ def create_publication(
 ) -> Publication:
     """Create a draft and attach any sector, geography or contributor ids sent.
 
-    A blank title is replaced with a generated one.     An organization on the
-    request owns the row; otherwise the user does. Sent contributor ids replace
-    any author names.
+    A blank title is replaced with a generated one. An organization on the
+    request owns the row; otherwise the user does.
     """
     errors: dict[str, List[str]] = {}
     _reject_missing_tags(sector_ids or [], geography_ids or [], errors)
@@ -178,7 +174,6 @@ def create_publication(
         title=(title or "").strip(),
         description=(description or "").strip(),
         publication_date=publication_date,
-        authors=authors,
     )
     if errors:
         raise DjangoValidationError(errors)
@@ -187,7 +182,6 @@ def create_publication(
         publication = Publication.objects.create(
             title=(title or "").strip() or _default_title(),
             description=(description or "").strip() or None,
-            authors=[] if contributors is not None else _clean_authors(authors),
             publication_date=publication_date,
             license=license_value or DatasetLicense.CC_BY_4_0_ATTRIBUTION,
             resource_type=resource_type,
@@ -211,7 +205,6 @@ def apply_publication_update(
     *,
     title: Any = _UNSET,
     description: Any = _UNSET,
-    authors: Any = _UNSET,
     publication_date: Any = _UNSET,
     license_value: Any = _UNSET,
     resource_type_id: Any = _UNSET,
@@ -222,13 +215,13 @@ def apply_publication_update(
 ) -> Publication:
     """Apply a partial metadata update. Omitted fields are left untouched.
 
-    A draft may be saved incomplete — an empty title, description, or author
-    list is stored as-is. A provided license must be in the controlled list, a
-    provided resource type must be active, and a provided link must be a valid
-    URL. A row that is already published cannot be saved back into an
+    A draft may be saved incomplete — an empty title, description, or
+    contributor list is stored as-is. A provided license must be in the
+    controlled list, a provided resource type must be active, and a provided
+    link must be a valid URL. A row that is already published cannot be saved back into an
     incomplete state; publish is what requires every field. Sent contributor
     ids replace the contributors (an empty list clears them, null keeps them)
-    and clear the author names.
+    and clear any old saved author names.
     """
     errors: dict[str, List[str]] = {}
     new_title = publication.title if title is _UNSET else (title or "").strip()
@@ -237,7 +230,7 @@ def apply_publication_update(
         if description is _UNSET
         else ((description or "").strip() or None)
     )
-    new_authors = publication.authors if authors is _UNSET else _clean_authors(authors)
+    new_authors = publication.authors
     new_date = publication.publication_date if publication_date is _UNSET else publication_date
     new_link = publication.external_source_link
     if external_source_link is not _UNSET:
@@ -277,7 +270,6 @@ def apply_publication_update(
         title=None if title is _UNSET else new_title,
         description=None if description is _UNSET else new_description,
         publication_date=None if publication_date is _UNSET else new_date,
-        authors=None if authors is _UNSET else authors,
     )
     if errors:
         raise DjangoValidationError(errors)
@@ -288,7 +280,6 @@ def apply_publication_update(
         validate_publication_metadata(
             title=new_title,
             description=new_description,
-            authors=new_authors,
             publication_date=new_date,
             license_value=new_license,
             resource_type_id=getattr(new_resource_type, "id", None),
@@ -325,7 +316,6 @@ def assert_ready_to_publish(publication: Publication) -> None:
     validate_publication_metadata(
         title=publication.title,
         description=publication.description,
-        authors=list(publication.authors or []),
         publication_date=publication.publication_date,
         license_value=publication.license,
         resource_type_id=publication.resource_type_id,
@@ -403,11 +393,6 @@ def _default_title() -> str:
     return f"New publication {datetime.datetime.now().strftime('%d %b %Y - %H:%M:%S')}"
 
 
-def _clean_authors(authors: Optional[List[str]]) -> List[str]:
-    """Author names with surrounding space and blanks removed."""
-    return [author.strip() for author in (authors or []) if author and author.strip()]
-
-
 def _link_error(link: Optional[str]) -> Optional[str]:
     """Message for a link that is not http(s) or does not fit its column."""
     if not link:
@@ -431,7 +416,6 @@ def _check_limits(
     title: Optional[str] = None,
     description: Optional[str] = None,
     publication_date: Optional[datetime.date] = None,
-    authors: Optional[List[str]] = None,
 ) -> None:
     """Record values past the platform's limits; None means not sent."""
     title_message = too_long_error(Publication, "title", title, "Title")
@@ -443,8 +427,6 @@ def _check_limits(
         ]
     if publication_date and publication_date > _latest_date():
         errors["publication_date"] = ["Publication date cannot be in the future."]
-    if authors is not None and len(_clean_authors(authors)) > MAX_CONTRIBUTORS:
-        errors["authors"] = [f"A publication can have at most {MAX_CONTRIBUTORS} authors."]
 
 
 def _contributor_users(

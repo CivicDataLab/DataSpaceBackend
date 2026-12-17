@@ -10,7 +10,7 @@ Postgres instead of returning a message).
 Fix: ``publication_service`` refuses non-http(s) links, links and titles longer
 than their columns, descriptions over 1000 characters (as datasets,
 organisations and charts), future dates (as the dataset form) and more than 50
-contributors or authors. Drafts are checked on what was sent; publishing and
+contributors. Drafts are checked on what was sent; publishing and
 edits to a published publication check every stored value.
 """
 
@@ -101,7 +101,6 @@ def _publication(owner, org, ready, **fields):
     values = {
         "title": "Water report",
         "description": "d",
-        "authors": ["Old Name"],
         "publication_date": datetime.date(2024, 1, 1),
         "license": "CC_BY_4_0_ATTRIBUTION",
         "resource_type": ready["resource_type"],
@@ -111,6 +110,7 @@ def _publication(owner, org, ready, **fields):
     }
     values.update(fields)
     publication = Publication.objects.create(**values)
+    publication.contributors.add(owner)
     publication.sectors.add(ready["sector"])
     publication.geographies.add(ready["geography"])
     return publication
@@ -259,16 +259,6 @@ class TestPeople:
         result = _create(admin, org, contributorIds=[str(admin.id)] * (MAX_CONTRIBUTORS + 5))
 
         assert result["success"] is True
-
-    def test_too_many_author_names_are_refused(self, admin, org, ready):
-        publication = _publication(admin, org, ready)
-        names = [f"Person {number}" for number in range(MAX_CONTRIBUTORS + 1)]
-
-        result = _update(admin, org, publication, authors=names)
-
-        assert _errors(result) == {
-            "authors": [f"A publication can have at most {MAX_CONTRIBUTORS} authors."]
-        }
 
 
 # --------------------------------------------------------------------------- #

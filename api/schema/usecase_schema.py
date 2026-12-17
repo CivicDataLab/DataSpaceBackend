@@ -112,7 +112,8 @@ class UseCaseInputPartial:
     """Input type for use case updates."""
 
     id: str
-    logo: Optional[Upload] = strawberry.field(default=None)
+    # UNSET by default so that an explicit null (remove) differs from not sent (keep)
+    logo: Optional[Upload] = strawberry.field(default=strawberry.UNSET)
     # No default: an omitted field must keep the stored value (#291).
     running_status: Optional[use_case_running_status] = None
     title: Optional[str] = None
@@ -545,7 +546,8 @@ class Mutation:
                 raise ValueError(date_message)
         if data.running_status is not None and data.running_status is not strawberry.UNSET:
             usecase.running_status = data.running_status
-        if data.logo is not None and data.logo is not strawberry.UNSET:
+        # A file replaces the logo, null removes it
+        if data.logo is not strawberry.UNSET:
             usecase.logo = data.logo
         usecase.save()
         return TypeUseCase.from_django(usecase)

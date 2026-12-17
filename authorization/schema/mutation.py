@@ -72,8 +72,8 @@ class Mutation:
         if input.location is not None:
             user.location = input.location
 
-        # Handle profile picture upload
-        if input.profile_picture is not None:
+        # A file replaces the profile picture, null removes it
+        if input.profile_picture is not strawberry.UNSET:
             user.profile_picture = input.profile_picture
 
         # Validate the user data (exclude password field for profile updates)
