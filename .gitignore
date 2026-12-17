@@ -176,3 +176,6 @@ dvc/*
 # list -- written by the deploy pipeline on the host, never committed)
 .deploy/
 .ghcr_token
+
+# Local plan documents
+docs/*_plan.md
