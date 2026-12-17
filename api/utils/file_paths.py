@@ -8,7 +8,7 @@ from django.utils.text import slugify
 # <env>/public or <env>/private; see api/utils/storage.py.
 #
 # Public files: assets/<place>/<slug>/<kind>_<random id>.<ext>
-# Dataset files (private): resources/<dataset id>/<resource id>/<filename>
+# Dataset files (private): resources/<dataset id>/<filename>
 #
 # The id is new for every upload, so a name never points at different content and
 # the CDN can cache it. Each row stores its file's full name, so files saved under
@@ -116,9 +116,9 @@ def _organization_file_directory_path(org: Any, filename: str) -> str:
 
 
 def _resource_file_directory_path(details: Any, filename: str) -> str:
-    """Path for a dataset file, grouped by dataset and resource.
+    """Path for a dataset file, grouped by dataset.
 
-    Ids, not names: names and owners change, and S3 can't rename folders.
+    The id, not the title: titles change, and S3 can't rename folders. Storage adds a
+    suffix when the dataset already has a file with this name.
     """
-    resource = details.resource
-    return f"resources/{resource.dataset_id}/{resource.id}/{filename}"
+    return f"resources/{details.resource.dataset_id}/{filename}"

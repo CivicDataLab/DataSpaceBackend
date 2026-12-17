@@ -157,7 +157,7 @@ class TestMoveMediaToNewLayout:
 
         details.refresh_from_db()
         filename = old.rsplit("/", 1)[-1]
-        assert details.file.name == f"resources/{resource.dataset_id}/{resource.id}/{filename}"
+        assert details.file.name == f"resources/{resource.dataset_id}/{filename}"
         assert details.sha256 == sha256
         assert private_storage().exists(details.file.name)
         assert not public_storage().exists(details.file.name)

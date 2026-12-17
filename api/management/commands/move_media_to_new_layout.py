@@ -42,8 +42,7 @@ SKIPPED_MODELS = (Asset, ResourceChartImage)
 def on_new_layout(instance: models.Model, name: str) -> bool:
     """Whether a stored name already follows api/utils/file_paths.py."""
     if isinstance(instance, ResourceFileDetails):
-        resource = instance.resource
-        return name.startswith(f"resources/{resource.dataset_id}/{resource.id}/")
+        return name.startswith(f"resources/{instance.resource.dataset_id}/")
     return name.startswith(f"{ASSETS_FOLDER}/")
 
 

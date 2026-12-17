@@ -1,10 +1,10 @@
-"""Dataset files are stored per dataset and resource; older flat files keep working.
+"""Dataset files are stored per dataset; older flat files keep working.
 
 Root cause: every dataset file went to one flat ``resources/`` folder, so nothing in
 storage said which dataset a file belonged to.
 
-Fix: new uploads go to ``resources/<dataset id>/<resource id>/<filename>``. Files already
-at ``resources/<filename>`` are not moved: the row stores the full name.
+Fix: new uploads go to ``resources/<dataset id>/<filename>``. Files already at
+``resources/<filename>`` are not moved: the row stores the full name.
 """
 
 from typing import Any
@@ -26,7 +26,7 @@ def resource() -> Resource:
 
 
 def _folder(resource: Resource) -> str:
-    return f"resources/{resource.dataset_id}/{resource.id}"
+    return f"resources/{resource.dataset_id}"
 
 
 def _old_layout_details(resource: Resource) -> ResourceFileDetails:
@@ -34,7 +34,7 @@ def _old_layout_details(resource: Resource) -> ResourceFileDetails:
     return ResourceFileDetails.objects.create(resource=resource, file=name, format="csv")
 
 
-def test_new_file_is_grouped_by_dataset_and_resource(resource: Resource) -> None:
+def test_new_file_is_grouped_by_dataset(resource: Resource) -> None:
     details = ResourceFileDetails.objects.create(
         resource=resource, file=ContentFile(b"a\n1\n", name="census.csv")
     )
@@ -42,6 +42,27 @@ def test_new_file_is_grouped_by_dataset_and_resource(resource: Resource) -> None
     details.refresh_from_db()
     assert details.file.name == f"{_folder(resource)}/census.csv"
     assert private_storage().exists(details.file.name)
+
+
+def test_same_filename_in_one_dataset_keeps_both_files(
+    resource: Resource, django_capture_on_commit_callbacks: Any
+) -> None:
+    """A dataset's resources share a folder, so one must not overwrite or delete another's file."""
+    other = Resource.objects.create(dataset=resource.dataset, name="households")
+    first = ResourceFileDetails.objects.create(
+        resource=resource, file=ContentFile(b"first", name="data.csv")
+    )
+    second = ResourceFileDetails.objects.create(
+        resource=other, file=ContentFile(b"second", name="data.csv")
+    )
+    assert first.file.name != second.file.name
+
+    with django_capture_on_commit_callbacks(execute=True):
+        other.delete()
+
+    assert not private_storage().exists(second.file.name)
+    with private_storage().open(first.file.name) as stored:
+        assert stored.read() == b"first"
 
 
 def test_a_long_filename_still_fits_the_column(resource: Resource) -> None:

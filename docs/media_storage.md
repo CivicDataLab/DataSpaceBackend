@@ -24,7 +24,7 @@ images, and when files are deleted. Settings are the `STORAGE_*` variables in `.
     │       ├── catalogs/<slug>/                 # logo_<id>.png
     │       └── users/                           # profile_<id>.jpg
     └── private/                                 # short-lived signed links only
-        ├── resources/<dataset id>/<resource id>/<filename>
+        ├── resources/<dataset id>/<filename>
         ├── chart_images/<chart name>/<extension>/<filename>
         └── asset_uploads/<asset id>             # uploaded, not yet confirmed
 ```
@@ -32,6 +32,8 @@ images, and when files are deleted. Settings are the `STORAGE_*` variables in `.
 - Every public upload gets a new id, so a name never points at different content. That is what makes
   it safe to cache: files under `assets/` are sent with `Cache-Control: public, max-age=86400`. The
   CDN can keep serving a deleted file for up to a day.
+- If a dataset already has a file with the same name, the new one gets a short suffix, such as
+  `census_x7Kp2Qa.csv`.
 - Renaming an item doesn't move its files. Later uploads use the new title or slug.
 - `image_` folders come from the `name` the frontend sends, or `untitled` if it has no Latin letters
   or digits.
