@@ -88,6 +88,7 @@ def user_with_picture(db: None) -> User:
 def test_replacing_a_logo_succeeds_with_activity_tracking_on(superuser: User) -> None:
     org = Organization.objects.create(name="Org", description="o", organization_types="NGO")
     org.logo.save("old.png", png("old.png"))
+    old_name = org.logo.name
 
     # The dashboard sends the organization type along with the new logo
     result = send(
@@ -100,7 +101,8 @@ def test_replacing_a_logo_succeeds_with_activity_tracking_on(superuser: User) ->
 
     assert "errors" not in result, result
     org.refresh_from_db()
-    assert org.logo.name.endswith("new.png")
+    assert org.logo.name != old_name
+    assert org.logo.storage.exists(org.logo.name)
     action = Action.objects.get(verb="updated")
     assert action.data["data"]["updated_fields"] == {"logo": True, "organization_types": True}
 
@@ -124,6 +126,8 @@ def test_leaving_the_profile_picture_out_keeps_it(user_with_picture: User) -> No
 
 
 def test_uploading_replaces_the_profile_picture(user_with_picture: User) -> None:
+    old_name = user_with_picture.profile_picture.name
+
     result = send(
         user_with_picture,
         UPDATE_USER,
@@ -134,7 +138,9 @@ def test_uploading_replaces_the_profile_picture(user_with_picture: User) -> None
 
     assert "errors" not in result, result
     user_with_picture.refresh_from_db()
-    assert user_with_picture.profile_picture.name.endswith("new.png")
+    picture = user_with_picture.profile_picture
+    assert picture.name != old_name
+    assert picture.storage.exists(picture.name)
 
 
 def test_anonymous_cannot_remove_a_profile_picture(user_with_picture: User) -> None:

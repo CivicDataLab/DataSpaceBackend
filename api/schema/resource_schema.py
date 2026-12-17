@@ -381,17 +381,20 @@ class Mutation:
 
         if file_resource_input.file:
             file_details = getattr(resource, "resourcefiledetails", None)
-            if file_details:
-                file_details.file = file_resource_input.file
-                file_details.size = file_resource_input.file.size  # type: ignore[attr-defined]
-                file_details.save()
-            else:
-                ResourceFileDetails.objects.create(
-                    file=file_resource_input.file,
-                    size=file_resource_input.file.size,  # type: ignore[attr-defined]
-                    resource=resource,
-                )
-            _validate_file_details_and_update_format(resource)
+            if file_details is None:
+                file_details = ResourceFileDetails(resource=resource)
+            file_details.file = file_resource_input.file
+            file_details.size = file_resource_input.file.size  # type: ignore[attr-defined]
+            # Saving a replacement deletes the old file on commit (api/signals/media_signals.py),
+            # so a refused file must roll back: the resource keeps the file it had.
+            try:
+                with transaction.atomic():
+                    file_details.save()
+                    _validate_file_details_and_update_format(resource)
+            except Exception:
+                if file_details.file and file_details.file._committed:
+                    file_details.file.delete(save=False)
+                raise
             _create_file_resource_schema(resource)
 
         if file_resource_input.preview_details:

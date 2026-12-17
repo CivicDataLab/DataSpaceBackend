@@ -83,12 +83,12 @@ Python client, `dataspace_sdk`, published to PyPI.
     `extensions.py` holds `TrackActivity`/`TrackModelActivity`.
   - `types/`: Strawberry output types (`type_*.py`)
   - `views/`: REST views (search, downloads, charts, health, auth, legacy media redirect)
-  - `services/`: business logic kept out of resolvers (publication, platform import, metadata mapping/export, model clients)
+  - `services/`: business logic kept out of resolvers (publication, image uploads, platform import, metadata mapping/export, model clients)
   - `activities/`: activity-stream handlers and display per domain, wired up in `registry.py`
-  - `signals/`: post-save hooks per domain (search indexing, cache invalidation)
+  - `signals/`: save/delete hooks per domain (search indexing, cache invalidation, removing stored files)
   - `middleware/`, `utils/middleware.py`: request validation, rate limiting, structured logging, organization/dataspace context from headers
   - `utils/`: shared helpers (`graphql_utils.py`, `keycloak_utils.py`, `storage.py`, `file_utils.py`, `file_paths.py`, `search_query.py`, `search_cache.py`, `enums.py`, …)
-  - `management/commands/`: `sync_search_mappings`, `update_dataindex`, `migrate_media_to_s3`, `seed_resource_types`, …
+  - `management/commands/`: `sync_search_mappings`, `update_dataindex`, `migrate_media_to_s3`, `move_media_to_new_layout`, `delete_abandoned_assets`, `seed_resource_types`, …
   - `migrations/`: numbered sequentially (`00NN_*`)
 - `authorization/`: Keycloak integration, roles, `OrganizationMembership`, consent/activity middleware
   - `permissions.py`: both the DRF permission classes and the Strawberry `*GraphQL` ones
@@ -161,7 +161,18 @@ Python client, `dataspace_sdk`, published to PyPI.
   YAML/XML parsers).
 - Serve downloads with `FileResponse(file.open("rb"))`, not `HttpResponse(file.read())`.
 - `upload_to` helpers in `api/utils/file_paths.py` return names relative to the storage; don't
-  prefix them with `files/` or `public/`.
+  prefix them with `files/` or `public/`. Public files go under `assets/<place>/<slug>/` with a
+  new id in every name, because the CDN caches them: never reuse a name for new content. Don't
+  rename or remove a helper; migrations refer to them by name.
+- Replacing a file or deleting its row deletes the stored file after commit
+  (`api/signals/media_signals.py`). Add a new model with a file field to `FILE_OWNERS` there.
+  `QuerySet.update()` sends no signals, so it leaves the old file in storage.
+- Images the frontend embeds by URL are `Asset` rows, uploaded straight to S3 and published only
+  after `api/services/asset_uploads.py` has checked the bytes. Lock the row
+  (`select_for_update()`) before changing or deleting one.
+- Find the owner of a stored file by a permanent id (`public_id`, a foreign key), never by an
+  organization's name or slug: those change and can be taken by another organization.
+- Layout, upload flow and clean-up commands: `docs/media_storage.md`.
 - Validate uploads with the domain's existing validator before saving (`file_validation` in
   `api/utils/file_utils.py` for resources, `validate_publication_file` in
   `api/utils/publication_uploads.py` for publication blocks). Don't trust the extension alone.

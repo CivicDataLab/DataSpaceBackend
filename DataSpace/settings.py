@@ -537,7 +537,7 @@ MIDDLEWARE.insert(
 # world-readable by accident.
 STORAGES = {
     "default": {"BACKEND": "storages.backends.s3.S3Storage", "OPTIONS": _S3_PRIVATE_OPTIONS},
-    "public": {"BACKEND": "storages.backends.s3.S3Storage", "OPTIONS": _S3_PUBLIC_OPTIONS},
+    "public": {"BACKEND": "api.utils.storage.PublicS3Storage", "OPTIONS": _S3_PUBLIC_OPTIONS},
     "private": {"BACKEND": "storages.backends.s3.S3Storage", "OPTIONS": _S3_PRIVATE_OPTIONS},
     # Use the simplest WhiteNoise storage configuration to avoid MIME type issues
     "staticfiles": {"BACKEND": "whitenoise.storage.StaticFilesStorage"},

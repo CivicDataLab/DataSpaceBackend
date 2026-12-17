@@ -136,7 +136,7 @@ def test_uploading_replaces_a_collaborative_logo(owner: User, collaborative: Col
     assert "errors" not in result, result
     collaborative.refresh_from_db()
     assert collaborative.logo.name != old_name
-    assert "new-logo" in collaborative.logo.name
+    assert collaborative.logo.storage.exists(collaborative.logo.name)
 
 
 def test_anonymous_cannot_remove_a_collaborative_logo(collaborative: Collaborative) -> None:
@@ -184,7 +184,7 @@ def test_uploading_replaces_a_use_case_logo(owner: User, use_case: UseCase) -> N
     assert "errors" not in result, result
     use_case.refresh_from_db()
     assert use_case.logo.name != old_name
-    assert "new-logo" in use_case.logo.name
+    assert use_case.logo.storage.exists(use_case.logo.name)
 
 
 def test_anonymous_cannot_remove_a_use_case_logo(use_case: UseCase) -> None:

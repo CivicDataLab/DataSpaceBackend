@@ -13,6 +13,7 @@ logger = structlog.getLogger(__name__)
 
 from api.utils.data_table_names import data_table_name
 from api.utils.enums import DataType
+from api.utils.file_paths import _resource_file_directory_path
 from api.utils.storage import private_storage
 
 if TYPE_CHECKING:
@@ -65,7 +66,9 @@ class Resource(models.Model):
 
 class ResourceFileDetails(models.Model):
     resource = models.OneToOneField(Resource, on_delete=models.CASCADE, null=False, blank=False)
-    file = models.FileField(upload_to="resources/", storage=private_storage, max_length=300)
+    file = models.FileField(
+        upload_to=_resource_file_directory_path, storage=private_storage, max_length=300
+    )
     size = models.FloatField(blank=True, null=True)
     sha256 = models.CharField(
         max_length=64,

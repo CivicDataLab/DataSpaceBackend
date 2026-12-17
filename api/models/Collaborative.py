@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from authorization.models import User
 
 from api.utils.enums import CollaborativeStatus, OrganizationRelationshipType
-from api.utils.file_paths import _use_case_directory_path
+from api.utils.file_paths import _collaborative_cover_path, _collaborative_logo_path
 from api.utils.public_links import (
     PUBLIC_ID_LENGTH,
     build_url_slug,
@@ -79,14 +79,14 @@ class Collaborative(models.Model):
     title = models.CharField(max_length=200, blank=True, null=True)
     summary = models.TextField(max_length=200_000, blank=True, null=True)
     logo = models.ImageField(
-        upload_to=_use_case_directory_path,
+        upload_to=_collaborative_logo_path,
         storage=public_storage,
         max_length=300,
         blank=True,
         null=True,
     )
     cover_image = models.ImageField(
-        upload_to=_use_case_directory_path,
+        upload_to=_collaborative_cover_path,
         storage=public_storage,
         max_length=300,
         blank=True,

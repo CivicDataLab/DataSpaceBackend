@@ -7,7 +7,8 @@ one, removing a block and renumbering the rest contiguously, reordering, and
 the read-time access gate for a block's file.
 
 Every write keeps ``position`` a dense 0..n-1 sequence, and every file swap or
-removal deletes the previous bytes from disk so drafts don't leak files.
+removal deletes the previous file from storage once it commits
+(api/signals/media_signals.py), so drafts don't leak files.
 """
 
 from typing import Any, List
@@ -84,26 +85,28 @@ def update_block_details(
 
 
 def replace_block_file(block: PublicationBlock, uploaded_file: Any) -> PublicationBlock:
-    """Swap a file block's file for a new one, deleting the old bytes from disk.
+    """Swap a file block's file for a new one, in place (same row id).
 
-    Django's FileField never removes the previous file on reassignment, so we
-    delete it explicitly first — a re-upload updates in place (same row id) and
-    doesn't leak the old file.
+    Saving deletes the old file on commit (api/signals/media_signals.py), never
+    before: if the save fails, the block keeps the file it had and the new one
+    is removed.
     """
     if block.block_type != PublicationBlockType.FILE:
         raise ValidationError("Only a file block's file can be replaced.")
 
     extension, size = validate_publication_file(uploaded_file)
 
-    # Drop the previous file from storage before attaching the new one.
-    if block.file:
-        block.file.delete(save=False)
-
     block.file = uploaded_file
     block.file_name = getattr(uploaded_file, "name", "")
     block.file_format = extension.lstrip(".")
     block.file_size = size
-    block.save()
+    try:
+        with transaction.atomic():
+            block.save()
+    except Exception:
+        if block.file and block.file._committed:
+            block.file.delete(save=False)
+        raise
     return block
 
 

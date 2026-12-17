@@ -34,11 +34,7 @@ from storages.backends.s3 import S3Storage
 from api.models import Dataset, Resource, ResourceFileDetails, ResourceVersion
 from api.models.Organization import Organization
 from api.schema.schema import schema
-from api.utils.file_paths import (
-    _chart_image_directory_path,
-    _organization_directory_path,
-    _publication_block_directory_path,
-)
+from api.utils.file_paths import _chart_image_directory_path
 from api.utils.file_utils import check_mime_type, local_copy
 from api.utils.storage import normalize_media_name, private_storage, public_storage
 from api.views.legacy_media import legacy_media_redirect
@@ -195,12 +191,8 @@ class TestCreateMajorVersionWithoutDvc:
 
 class TestNameLayout:
     def test_upload_names_carry_no_legacy_prefix(self):
-        org = types.SimpleNamespace(name="Acme")
         chart = types.SimpleNamespace(name="Rain")
-        block = types.SimpleNamespace(publication_id="p1")
-        assert _organization_directory_path(org, "logo.png") == "organizations/Acme/png/logo.png"
         assert _chart_image_directory_path(chart, "c.png") == "chart_images/Rain/png/c.png"
-        assert _publication_block_directory_path(block, "r.pdf").startswith("publications/p1/")
 
     @pytest.mark.parametrize(
         "old, new",
