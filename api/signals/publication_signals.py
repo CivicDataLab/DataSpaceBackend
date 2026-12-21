@@ -1,9 +1,9 @@
 """
 publication_signals
 ────────────────────
-Keep search honest: publishing a resource adds it to the index, unpublishing or
-deleting it removes it, so a draft is never searchable, followed by a
-search-cache bump so listings do not serve a stale page. A content block's
+Keep search honest: publishing a resource adds it to the index, unpublishing,
+editing or deleting it keeps the index current, and every one of those changes
+bumps the search cache so listings never serve a stale page. A content block's
 stored file is removed by api/signals/media_signals.py.
 """
 
@@ -79,16 +79,20 @@ def handle_publication_visibility(sender: Any, instance: Publication, **kwargs: 
         )
 
     # After the index write, never before it: see invalidate_search_cache.
-    if action in ("add", "delete"):
-        try:
-            invalidate_search_cache()
-            logger.info("invalidated search cache for publication", publication_id=str(instance.id))
-        except Exception as exc:  # pragma: no cover - logging only
-            logger.error(
-                "failed to invalidate search cache",
-                publication_id=str(instance.id),
-                error=str(exc),
-            )
+    # Every transition — not just add/delete — changes what search should
+    # show (an edit to a published publication changes its title/description
+    # in the index), so every transition bumps the cache. This runs even if
+    # the write above failed, so a stale cached page is never served longer
+    # than the write itself would already risk.
+    try:
+        invalidate_search_cache()
+        logger.info("invalidated search cache for publication", publication_id=str(instance.id))
+    except Exception as exc:  # pragma: no cover - logging only
+        logger.error(
+            "failed to invalidate search cache",
+            publication_id=str(instance.id),
+            error=str(exc),
+        )
 
 
 @receiver(post_delete, sender=Publication)
@@ -97,11 +101,12 @@ def remove_publication_document(sender: Any, instance: Publication, **kwargs: An
     try:
         document = PublicationDocument.get(id=instance.id, ignore=404)
         if document:
-            document.delete()
+            document.delete(refresh=True)
             logger.info(
                 "deleted resource removed from search index",
                 publication_id=str(instance.id),
             )
+            invalidate_search_cache()
     except Exception as exc:  # pragma: no cover - logging only
         logger.error(
             "failed to delete resource search document",
