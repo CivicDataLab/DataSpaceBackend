@@ -1,6 +1,5 @@
 """Initialize OpenTelemetry instrumentation."""
 
-import os
 from typing import Any, Optional
 
 from django.conf import settings
@@ -54,7 +53,7 @@ def setup_telemetry(service_name: Optional[str] = None) -> trace.Tracer:
     tracer_provider.add_span_processor(BatchSpanProcessor(otlp_trace_exporter))
 
     # Console exporter only when explicitly requested (OTEL_CONSOLE_EXPORTER=1)
-    if os.getenv("OTEL_CONSOLE_EXPORTER"):
+    if settings.OTEL_CONSOLE_EXPORTER:
         tracer_provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
 
     # Set global tracer provider
