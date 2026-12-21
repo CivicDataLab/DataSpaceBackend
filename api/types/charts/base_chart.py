@@ -148,14 +148,15 @@ class BaseChart:
             )
             return None
 
-    def _resolved_aggregate_type(self) -> str:
-        """Normalize the aggregate option.
+    def _resolved_aggregate_type(self, raw: Any = None) -> str:
+        """Normalize an aggregate option (the chart's own when ``raw`` is None).
 
         The dynamic chart endpoint stores the default as ``"none"``. The enum
         value is ``"NONE"``, and anything else was treated as an aggregate and
         summed.
         """
-        raw = self.options.get("aggregate_type", AggregateType.NONE)
+        if raw is None:
+            raw = self.options.get("aggregate_type", AggregateType.NONE)
         if raw is None:
             return AggregateType.NONE
         text = str(raw).strip().upper()
@@ -168,6 +169,11 @@ class BaseChart:
         if text == "SUM":
             return AggregateType.SUM
         return text
+
+    def _column_aggregate_type(self, y_col: Dict[str, Any], chart_agg_type: str) -> str:
+        """A y column's own aggregate if it names one, else the chart's."""
+        own = self._resolved_aggregate_type(y_col.get("aggregate_type") or AggregateType.NONE)
+        return own if own != AggregateType.NONE else chart_agg_type
 
     def _get_sql_function_for_aggregate_type(self, agg_type: AggregateType) -> str:
         """Convert AggregateType enum value to the corresponding SQL function name.
@@ -274,12 +280,25 @@ class BaseChart:
                 else:
                     params.append(value)
 
-        # Handle aggregation
-        agg_type = self._resolved_aggregate_type()
+        # Handle aggregation. A y column's own aggregate (sent per column by the
+        # dynamic chart endpoint) wins over the chart's; ignoring it drew raw
+        # rows for a per-column SUM (#388).
+        chart_agg_type = self._resolved_aggregate_type()
+        column_agg_types = [
+            self._column_aggregate_type(y_col, chart_agg_type) for y_col in y_axis_cols
+        ]
+        aggregated = [
+            agg != AggregateType.NONE
+            for y_col, agg in zip(y_axis_cols, column_agg_types)
+            if y_col.get("field")
+        ]
+        if any(aggregated) and not all(aggregated):
+            # A grouped query cannot also return plain rows for some columns.
+            raise ValueError("Either every y column or none needs an aggregate")
         group_by = []
 
         # Determine if we need to group by any columns
-        if agg_type != AggregateType.NONE:
+        if any(aggregated):
             x_col = x_axis_col.field_name
             if x_col:
                 group_by.append(f'"{x_col}"')
@@ -299,7 +318,7 @@ class BaseChart:
         ]
 
         # Add back y-axis columns with proper handling based on aggregation type
-        for y_col in y_axis_cols:
+        for y_col, agg_type in zip(y_axis_cols, column_agg_types):
             if field := y_col.get("field"):
                 field_name = field.field_name
                 if agg_type == AggregateType.NONE:
