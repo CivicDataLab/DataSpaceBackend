@@ -26,7 +26,7 @@ pip install pytest pytest-django  # test-only, not in requirements.txt
 
 | Task | Command |
 |---|---|
-| Tests (as CI runs them) | `pytest tests/ --ignore=tests/object_types/charts --deselect tests/schema/test_dataset_schema.py::TestAddUpdateDatasetMetadata` |
+| Tests (as CI runs them) | `pytest tests/` |
 | Single test | `pytest tests/test_slug_collision.py -k usecase` |
 | SDK tests (no Django) | `pytest tests/test_auth.py tests/test_base.py tests/test_client.py tests/test_datasets.py tests/test_aimodels.py tests/test_usecases.py tests/test_exceptions.py -p no:django -o addopts= --override-ini=django_find_project=false --noconftest` |
 | All hooks | `pre-commit run --all-files` (whitespace, black, isort, mypy, `debug-statements`) |
@@ -39,7 +39,6 @@ pip install pytest pytest-django  # test-only, not in requirements.txt
 Notes:
 - Tests use SQLite in memory with `--nomigrations` (`pytest.ini`, settings in
   `tests/test_settings.py`). All media storages are `InMemoryStorage`, so tests never reach S3.
-- The CI exclusions above are known-broken tests (#189). Don't add to them.
 - pre-commit hooks pin `python3.11`. If it isn't installed, pre-commit can't build its
   environments: run black, isort and mypy from the venv on the files you changed, and say so.
 - mypy results depend on its cache. To tell new errors from old ones, compare runs with a fresh

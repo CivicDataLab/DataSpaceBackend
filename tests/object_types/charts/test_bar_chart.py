@@ -1,131 +1,103 @@
-import unittest
-from unittest.mock import MagicMock
+"""Bar charts, single and multi-series (#189).
+
+GROUPED_BAR_VERTICAL / GROUPED_BAR_HORIZONTAL became chart type "BAR" with
+several y columns and an `orientation` option in July 2025; the old tests
+here and in test_grouped_bar_chart.py still passed data to the constructor
+and used a `group_column` / `colors` / `value_map` the code never had.
+"""
+
+from typing import Any, Dict
 
 import pandas as pd
 
-from api.types.charts.unified_chart import UnifiedChart
+from tests.object_types.charts.conftest import column
+
+ROWS = pd.DataFrame({"district": ["B", "A", "C"], "male": [20, 10, 30], "female": [25, 15, 35]})
 
 
-class MockResourceChartDetails:
-    """Mock class for ResourceChartDetails to avoid Django dependency"""
-
-    def __init__(
-        self,
-        chart_type="BAR",
-        title="Test Chart",
-        description="Test Description",
-        options=None,
-    ):
-        self.chart_type = chart_type
-        self.title = title
-        self.description = description
-        self.options = options or {}
-        self.filters = []
+def options(**extra: Any) -> Dict[str, Any]:
+    return {
+        "x_axis_column": column("district"),
+        "y_axis_column": [
+            {"field": column("male"), "label": "Male", "color": "#FF0000"},
+            {"field": column("female"), "label": "Female", "color": "#00FF00"},
+        ],
+        **extra,
+    }
 
 
-class TestBarChart(unittest.TestCase):
-    def setUp(self):
-        """Set up test fixtures."""
-        # Sample data for testing
-        self.test_data = pd.DataFrame(
-            {
-                "category": ["A", "B", "C", "A", "B"],
-                "value": [10, 20, 30, 15, 25],
-                "time": ["2023-01", "2023-01", "2023-01", "2023-02", "2023-02"],
-            }
-        )
-
-        # Mock field objects
-        self.x_field = MagicMock()
-        self.x_field.field_name = "category"
-
-        self.y_field = MagicMock()
-        self.y_field.field_name = "value"
-
-        self.time_field = MagicMock()
-        self.time_field.field_name = "time"
-
-    def test_vertical_bar_chart(self):
-        """Test vertical bar chart creation."""
-        options = {
-            "x_axis_column": self.x_field,
-            "y_axis_column": [{"field": self.y_field, "label": "Value"}],
-        }
-        chart_details = MockResourceChartDetails(chart_type="BAR", options=options)
-        chart = UnifiedChart(chart_details, self.test_data)
-        result = chart.create_chart()
-
-        self.assertIsNotNone(result)
-        self.assertEqual(result.options.get("xAxis")[0]["type"], "category")
-        self.assertEqual(result.options.get("yAxis")[0]["type"], "value")
-
-    def test_horizontal_bar_chart(self):
-        """Test horizontal bar chart creation."""
-        options = {
-            "x_axis_column": self.x_field,
-            "y_axis_column": [{"field": self.y_field, "label": "Value"}],
-        }
-        options_with_orientation = {**options, "orientation": "horizontal"}
-        chart_details = MockResourceChartDetails(
-            chart_type="BAR", options=options_with_orientation
-        )
-        chart = UnifiedChart(chart_details, self.test_data)
-        result = chart.create_chart()
-
-        self.assertIsNotNone(result)
-        self.assertEqual(result.options.get("xAxis")[0]["type"], "value")
-        self.assertEqual(result.options.get("yAxis")[0]["type"], "category")
-
-    def test_bar_styling(self):
-        """Test bar chart styling options."""
-        options = {
-            "x_axis_column": self.x_field,
-            "y_axis_column": [
-                {"field": self.y_field, "label": "Value", "color": "#FF0000"}
-            ],
-        }
-        chart_details = MockResourceChartDetails(chart_type="BAR", options=options)
-        chart = UnifiedChart(chart_details, self.test_data)
-        result = chart.create_chart()
-
-        series = result.options.get("series")[0]
-        self.assertEqual(series.get("itemStyle").get("color"), "#FF0000")
-        self.assertEqual(series.get("type"), "bar")
-
-    def test_value_aggregation(self):
-        """Test value aggregation in bar chart."""
-        options = {
-            "x_axis_column": self.x_field,
-            "y_axis_column": [
-                {"field": self.y_field, "label": "Value", "aggregate_type": "SUM"}
-            ],
-        }
-        chart_details = MockResourceChartDetails(chart_type="BAR", options=options)
-        chart = UnifiedChart(chart_details, self.test_data)
-        result = chart.create_chart()
-
-        series = result.options.get("series")[0]
-        data = series.get("data")
-        # Check sum aggregation for category A (10 + 15)
-        self.assertEqual(data[0].get("value"), 25)
-
-    def test_axis_labels(self):
-        """Test axis label configuration."""
-        options = {
-            "x_axis_column": self.x_field,
-            "y_axis_column": [{"field": self.y_field, "label": "Custom Value Label"}],
-            "x_axis_label": "Custom Category Label",
-        }
-        chart_details = MockResourceChartDetails(chart_type="BAR", options=options)
-        print(chart_details)
-        chart = UnifiedChart(chart_details, self.test_data)
-        result = chart.create_chart()
-
-        x_axis = result.options.get("xAxis")[0]
-        y_axis = result.options.get("yAxis")[0]
-        self.assertEqual(x_axis.get("name"), "Custom Category Label")
-        self.assertEqual(y_axis.get("name"), "Custom Value Label")
+def single(**extra: Any) -> Dict[str, Any]:
+    return {
+        "x_axis_column": column("district"),
+        "y_axis_column": [{"field": column("male"), "label": "Male"}],
+        **extra,
+    }
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_vertical_bar(draw: Any) -> None:
+    drawn = draw("BAR", single(), ROWS)
+
+    assert drawn.options["xAxis"][0]["type"] == "category"
+    assert drawn.options["xAxis"][0]["data"] == ["A", "B", "C"]
+    assert drawn.options["yAxis"][0]["type"] == "value"
+    assert [s["type"] for s in drawn.series] == ["bar"]
+    assert drawn.values() == [10.0, 20.0, 30.0]
+
+
+def test_horizontal_bar_swaps_axes(draw: Any) -> None:
+    drawn = draw("BAR", single(orientation="horizontal"), ROWS)
+
+    assert drawn.options["xAxis"][0]["type"] == "value"
+    assert drawn.options["yAxis"][0]["type"] == "category"
+    assert drawn.options["yAxis"][0]["data"] == ["A", "B", "C"]
+
+
+def test_one_series_per_y_column_with_its_label_and_colour(draw: Any) -> None:
+    drawn = draw("BAR", options(), ROWS)
+
+    assert [s["name"] for s in drawn.series] == ["Male", "Female"]
+    assert [s["itemStyle"]["color"] for s in drawn.series] == ["#FF0000", "#00FF00"]
+    assert drawn.values(1) == [15.0, 25.0, 35.0]
+
+
+def test_series_without_label_is_named_after_its_column(draw: Any) -> None:
+    drawn = draw("BAR", {**single(), "y_axis_column": [{"field": column("male")}]}, ROWS)
+
+    assert drawn.series[0]["name"] == "male"
+
+
+def test_stacked_only_with_several_series(draw: Any) -> None:
+    assert [s.get("stack") for s in draw("BAR", options(stacked=True), ROWS).series] == [
+        "total",
+        "total",
+    ]
+    assert draw("BAR", single(stacked=True), ROWS).series[0].get("stack") is None
+    assert [s.get("stack") for s in draw("BAR", options(), ROWS).series] == [None, None]
+
+
+def test_multi_series_switched_off_keeps_first_column(draw: Any) -> None:
+    drawn = draw("BAR", options(allow_multi_series=False), ROWS)
+
+    assert [s["name"] for s in drawn.series] == ["Male"]
+
+
+def test_descending_sort_reverses_categories(draw: Any) -> None:
+    drawn = draw("BAR", single(sort_order="desc"), ROWS)
+
+    assert drawn.options["xAxis"][0]["data"] == ["C", "B", "A"]
+    assert drawn.values() == [30.0, 20.0, 10.0]
+
+
+def test_legend_can_be_hidden(draw: Any) -> None:
+    assert draw("BAR", options(), ROWS).options["legend"][0]["show"] is True
+    assert draw("BAR", options(show_legend=False), ROWS).options["legend"][0]["show"] is False
+
+
+def test_aggregated_rows_are_drawn_as_returned(draw: Any) -> None:
+    """The database does the sum; the chart must neither repeat nor undo it."""
+    summed = pd.DataFrame({"district": ["A", "B"], "male": [25, 45]})
+
+    drawn = draw("BAR", single(aggregate_type="SUM"), summed)
+
+    assert 'sum("male")' in drawn.queries[0][0]
+    assert drawn.values() == [25.0, 45.0]

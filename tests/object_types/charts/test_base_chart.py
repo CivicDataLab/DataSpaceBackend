@@ -1,149 +1,146 @@
-import unittest
+"""The SQL a chart runs, and what happens when there is nothing to draw (#189).
+
+Aggregation, filtering and sorting moved from pandas into this SQL in 2025;
+the old tests here still called the removed pandas helpers
+(`filter_data`, `_apply_aggregation`, `_handle_time_based_data`,
+`get_common_options`) and were skipped in CI.
+"""
+
+from typing import Any, Dict, List, Optional
+
 import pandas as pd
-from unittest.mock import MagicMock
-from api.types.charts.base_chart import BaseChart
+import pytest
 
-class MockResourceChartDetails:
-    """Mock class for ResourceChartDetails to avoid Django dependency"""
-    def __init__(self, chart_type="TEST_CHART", title="Test Chart", description="Test Description", options=None):
-        self.chart_type = chart_type
-        self.title = title
-        self.description = description
-        self.options = options or {}
-        self.filters = []
+from api.types.charts.unified_chart import UnifiedChart
+from tests.object_types.charts.conftest import chart_details, column
 
-class TestBaseChart(unittest.TestCase):
-    def setUp(self):
-        """Set up test fixtures."""
-        self.chart_details = MockResourceChartDetails()
-        
-        # Create a concrete implementation of BaseChart for testing
-        class TestChart(BaseChart):
-            def get_chart_class(self):
-                return MagicMock()
-            
-            def create_chart(self):
-                chart = self.initialize_chart()
-                filtered_data = self.filter_data()
-                self.configure_chart(chart, filtered_data)
-                return chart
-        
-        self.chart_class = TestChart
-        
-        # Sample data for testing
-        self.test_data = pd.DataFrame({
-            'category': ['A', 'B', 'C', 'A', 'B'],
-            'value': [10, 20, 30, 15, 25],
-            'time': ['2023-01', '2023-01', '2023-01', '2023-02', '2023-02']
-        })
-        
-        # Mock field objects
-        self.x_field = MagicMock()
-        self.x_field.field_name = 'category'
-        
-        self.y_field = MagicMock()
-        self.y_field.field_name = 'value'
-        
-        self.time_field = MagicMock()
-        self.time_field.field_name = 'time'
 
-    def test_initialization(self):
-        """Test chart initialization."""
-        options = {
-            'x_axis_column': self.x_field,
-            'y_axis_column': self.y_field
-        }
-        chart = self.chart_class(self.chart_details, self.test_data, options)
-        
-        self.assertEqual(chart.chart_details, self.chart_details)
-        self.assertTrue(chart.data.equals(self.test_data))
-        self.assertEqual(chart.options, options)
+def sql(
+    options: Dict[str, Any], filters: Optional[List[Dict[str, Any]]] = None
+) -> tuple[str, List[Any]]:
+    details = chart_details("BAR", options, filters)
+    return UnifiedChart(details)._build_sql_query()  # type: ignore[arg-type]
 
-    def test_filter_data(self):
-        """Test data filtering."""
-        options = {
-            'x_axis_column': self.x_field,
-            'y_axis_column': self.y_field,
-            'filters': [{'field': 'category', 'value': 'A'}]
-        }
-        chart = self.chart_class(self.chart_details, self.test_data, options)
-        
-        filtered_data = chart.filter_data()
-        self.assertEqual(len(filtered_data), 2)
-        self.assertTrue(all(row['category'] == 'A' for _, row in filtered_data.iterrows()))
 
-    def test_time_based_data(self):
-        """Test handling of time-based data."""
-        options = {
-            'x_axis_column': self.x_field,
-            'y_axis_column': self.y_field,
-            'time_column': self.time_field
-        }
-        chart = self.chart_class(self.chart_details, self.test_data, options)
-        
-        mock_chart = MagicMock()
-        chart._handle_time_based_data(mock_chart, self.test_data, self.time_field)
-        
-        # Verify that add_xaxis was called with time periods
-        mock_chart.add_xaxis.assert_called_once()
-        called_args = mock_chart.add_xaxis.call_args[0][0]
-        self.assertTrue(all(period in called_args for period in ['2023-01', '2023-02']))
+def bar_options(**extra: Any) -> Dict[str, Any]:
+    return {
+        "x_axis_column": column("district"),
+        "y_axis_column": [{"field": column("population")}],
+        **extra,
+    }
 
-    def test_aggregation(self):
-        """Test data aggregation."""
-        options = {
-            'x_axis_column': self.x_field,
-            'y_axis_column': {
-                'field': self.y_field,
-                'aggregate_type': 'SUM'
-            }
-        }
-        chart = self.chart_class(self.chart_details, self.test_data, options)
-        
-        # Test sum aggregation
-        result = chart._apply_aggregation(
-            self.test_data[self.test_data['category'] == 'A'],
-            'value',
-            'SUM'
-        )
-        self.assertEqual(result, 25)  # 10 + 15
 
-    def test_value_mapping(self):
-        """Test value mapping functionality."""
-        value_mapping = {'10': 'Low', '20': 'Medium', '30': 'High'}
-        options = {
-            'x_axis_column': self.x_field,
-            'y_axis_column': {
-                'field': self.y_field,
-                'value_mapping': value_mapping
-            }
-        }
-        chart = self.chart_class(self.chart_details, self.test_data, options)
-        
-        mock_chart = MagicMock()
-        chart.add_series_to_chart(
-            chart=mock_chart,
-            series_name='Test Series',
-            y_values=[10, 20, 30],
-            value_mapping=value_mapping
-        )
-        
-        # Verify that add_yaxis was called with mapped values
-        mock_chart.add_yaxis.assert_called_once()
+def test_without_aggregate_selects_rows_as_they_are() -> None:
+    query, params = sql(bar_options())
 
-    def test_get_common_options(self):
-        """Test common options generation."""
-        options = {
-            'x_axis_column': self.x_field,
-            'y_axis_column': self.y_field
-        }
-        chart = self.chart_class(self.chart_details, self.test_data, options)
-        
-        common_opts = chart.get_common_options()
-        self.assertIn('legend_opts', common_opts)
-        self.assertIn('grid', common_opts)
-        self.assertIn('toolbox_opts', common_opts)
-        self.assertIn('axis_opts', common_opts)
+    assert query == 'SELECT "district", "population" FROM {{table}} ORDER BY "district" ASC'
+    assert params == []
 
-if __name__ == '__main__':
-    unittest.main()
+
+@pytest.mark.parametrize(
+    "aggregate, function",
+    [("SUM", "sum"), ("AVERAGE", "avg"), ("avg", "avg"), ("COUNT", "count")],
+)
+def test_aggregate_groups_by_x_axis(aggregate: str, function: str) -> None:
+    query, _ = sql(bar_options(aggregate_type=aggregate))
+
+    assert query == (
+        f'SELECT "district", {function}("population") as "population" FROM {{{{table}}}}'
+        ' GROUP BY "district" ORDER BY "district" ASC'
+    )
+
+
+@pytest.mark.parametrize("aggregate", [None, "", "none", "NONE"])
+def test_no_aggregate_spellings_do_not_group(aggregate: Optional[str]) -> None:
+    """The dynamic chart endpoint stores "none"; it must not be summed."""
+    query, _ = sql(bar_options(aggregate_type=aggregate))
+
+    assert "GROUP BY" not in query
+    assert "sum(" not in query
+
+
+def test_every_y_column_is_aggregated() -> None:
+    options = bar_options(
+        y_axis_column=[{"field": column("male")}, {"field": column("female")}],
+        aggregate_type="SUM",
+    )
+
+    query, _ = sql(options)
+
+    assert 'sum("male") as "male", sum("female") as "female"' in query
+
+
+def test_time_column_is_grouped_and_sorted_first() -> None:
+    query, _ = sql(bar_options(time_column=column("year"), aggregate_type="SUM"))
+
+    assert 'GROUP BY "district", "year"' in query
+    assert query.endswith('ORDER BY "year", "district" ASC')
+
+
+def test_descending_sort() -> None:
+    query, _ = sql(bar_options(sort_order="desc"))
+
+    assert query.endswith('ORDER BY "district" DESC')
+
+
+def test_filters_become_parameters_not_sql_text() -> None:
+    filters = [
+        {"column": column("state"), "operator": "==", "value": "Assam'; drop"},
+        {"column": column("population"), "operator": ">", "value": "10"},
+        {"column": column("district"), "operator": "in", "value": "A,B"},
+        {"column": column("name"), "operator": "contains", "value": "pur"},
+    ]
+
+    query, params = sql(bar_options(aggregate_type="SUM"), filters)
+
+    assert query == (
+        'SELECT "district", sum("population") as "population" FROM {{table}}'
+        ' WHERE "state" = %s AND "population" > %s AND "district" IN (%s,%s)'
+        ' AND "name" LIKE %s GROUP BY "district" ORDER BY "district" ASC'
+    )
+    assert params == ["Assam'; drop", "10", "A", "B", "%pur%"]
+
+
+def test_unknown_filter_operator_is_ignored() -> None:
+    filters = [{"column": column("state"), "operator": "regex", "value": ".*"}]
+
+    query, params = sql(bar_options(), filters)
+
+    assert "WHERE" not in query
+    assert params == []
+
+
+def test_no_rows_draws_nothing(draw: Any) -> None:
+    empty = pd.DataFrame({"district": [], "population": []})
+
+    assert draw("BAR", bar_options(), empty).chart is None
+
+
+def test_failed_query_draws_nothing(draw: Any) -> None:
+    assert draw("BAR", bar_options(), None).chart is None
+
+
+def test_missing_axis_option_draws_nothing(draw: Any) -> None:
+    rows = pd.DataFrame({"district": ["A"], "population": [1]})
+
+    drawn = draw("BAR", {"x_axis_column": column("district")}, rows)
+
+    assert drawn.chart is None
+    assert drawn.queries == []
+
+
+def test_y_values_follow_x_order_and_missing_values_are_zero(draw: Any) -> None:
+    rows = pd.DataFrame({"district": ["C", "A", "B"], "population": [3, 1, None]})
+
+    drawn = draw("BAR", bar_options(), rows)
+
+    assert drawn.options["xAxis"][0]["data"] == ["A", "B", "C"]
+    assert drawn.values() == [1.0, 0.0, 3.0]
+
+
+def test_y_axis_range_leaves_ten_percent_room(draw: Any) -> None:
+    rows = pd.DataFrame({"district": ["A", "B"], "population": [100, 200]})
+
+    y_axis = draw("BAR", bar_options(), rows).options["yAxis"][0]
+
+    assert (y_axis["min"], y_axis["max"]) == (90, 210)

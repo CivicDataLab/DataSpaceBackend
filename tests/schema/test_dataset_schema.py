@@ -1,132 +1,150 @@
-import unittest
-import uuid
-from typing import List, Optional
-from unittest.mock import Mock, patch
+"""Dataset metadata values saved by `addUpdateDatasetMetadata` (#189).
+
+The old tests here mocked `Dataset.objects.create` and `Metadata.objects.get`
+and counted rows on a `Mock(spec=Dataset)`, which has no
+`datasetmetadata_set`, so they crashed before checking anything and were
+skipped in CI. These run on the test database instead.
+
+Contract as the frontend uses it (`EditMetadata.tsx`): a non-empty list
+replaces every value of the dataset; an empty list means "metadata not
+changed" and keeps the saved values. The edit form also sends `[]` when the
+user cleared every field, so clearing the last value does not save; making
+`[]` clear would wipe metadata on every other edit, so that needs a change on
+both sides and is not part of this file.
+"""
+
+from typing import Any, Dict, List
+
+import pytest
 
 from api.models import Dataset, Metadata
 from api.models.DatasetMetadata import DatasetMetadata
 from api.schema.dataset_schema import DSMetadataItemType, _add_update_dataset_metadata
+from api.utils.enums import DatasetStatus
+from tests.kit import assert_ok, assert_refused, run_graphql
 
 
-class TestAddUpdateDatasetMetadata(unittest.TestCase):
-    """Test cases for _add_update_dataset_metadata function."""
+def metadata_field(label: str, enabled: bool = True) -> Metadata:
+    return Metadata.objects.create(
+        label=label,
+        model="DATASET",
+        urn=f"test:{label}",
+        data_type="STRING",
+        type="OPTIONAL",
+        enabled=enabled,
+    )
 
-    def setUp(self) -> None:
-        """Set up test fixtures."""
-        self.dataset_id = uuid.uuid4()
-        self.dataset: Mock = Mock(spec=Dataset, id=self.dataset_id)
 
-    @patch("api.schema.dataset_schema.Dataset.objects.create")
-    @patch("api.schema.dataset_schema.Metadata.objects.get")
-    def test_add_new_metadata(
-        self, mock_metadata_get: Mock, mock_dataset_create: Mock
-    ) -> None:
-        """Test adding new metadata to a dataset."""
-        mock_dataset_create.return_value = self.dataset
-        mock_metadata_get.return_value = Mock(spec=Metadata, enabled=True)
+def saved_values(dataset: Dataset) -> Dict[str, str]:
+    rows = DatasetMetadata.objects.filter(dataset=dataset).select_related("metadata_item")
+    return {row.metadata_item.label: row.value for row in rows}
 
-        metadata_input: List[DSMetadataItemType] = [
-            DSMetadataItemType(id="1", value="Value 1"),
-            DSMetadataItemType(id="2", value="Value 2"),
-        ]
 
-        with patch(
-            "api.schema.dataset_schema._delete_existing_metadata"
-        ) as mock_delete:
-            _add_update_dataset_metadata(self.dataset, metadata_input)
-            mock_delete.assert_called_once_with(self.dataset)
+def items(*pairs: Any) -> List[DSMetadataItemType]:
+    return [DSMetadataItemType(id=str(field.id), value=value) for field, value in pairs]
 
-        mock_dataset_create.assert_called_once()
-        mock_metadata_get.assert_any_call(id="1")
-        mock_metadata_get.assert_any_call(id="2")
 
-        self.assertEqual(self.dataset.datasetmetadata_set.count(), 2)
+@pytest.fixture
+def dataset(people: Any) -> Dataset:
+    return Dataset.objects.create(
+        title="Draft", description="d", organization=people.org, status=DatasetStatus.DRAFT
+    )
 
-    @patch("api.schema.dataset_schema.Dataset.objects.create")
-    @patch("api.schema.dataset_schema.Metadata.objects.get")
-    def test_update_existing_metadata(
-        self, mock_metadata_get: Mock, mock_dataset_create: Mock
-    ) -> None:
-        """Test updating existing metadata in a dataset."""
-        mock_dataset_create.return_value = self.dataset
-        mock_metadata_get.return_value = Mock(spec=Metadata, enabled=True)
 
-        metadata_input: List[DSMetadataItemType] = [
-            DSMetadataItemType(id="1", value="Value 1"),
-            DSMetadataItemType(id="2", value="Value 2"),
-        ]
-        _add_update_dataset_metadata(self.dataset, metadata_input)
+@pytest.fixture
+def fields(db: Any) -> Any:
+    return metadata_field("source"), metadata_field("frequency")
 
-        updated_metadata_input: List[DSMetadataItemType] = [
-            DSMetadataItemType(id="1", value="Updated Value 1"),
-            DSMetadataItemType(id="2", value="Updated Value 2"),
-        ]
-        _add_update_dataset_metadata(self.dataset, updated_metadata_input)
 
-        mock_dataset_create.assert_called_once()
-        mock_metadata_get.assert_any_call(id="1")
-        mock_metadata_get.assert_any_call(id="2")
+def test_adds_values(dataset: Dataset, fields: Any) -> None:
+    source, frequency = fields
 
-        self.assertEqual(self.dataset.datasetmetadata_set.count(), 2)
+    _add_update_dataset_metadata(dataset, items((source, "Census"), (frequency, "Yearly")))
 
-    @patch("api.schema.dataset_schema.Dataset.objects.create")
-    @patch("api.schema.dataset_schema.Metadata.objects.get")
-    def test_delete_existing_metadata(
-        self, mock_metadata_get: Mock, mock_dataset_create: Mock
-    ) -> None:
-        """Test deleting existing metadata from a dataset."""
-        mock_dataset_create.return_value = self.dataset
-        mock_metadata_get.return_value = Mock(spec=Metadata, enabled=True)
+    assert saved_values(dataset) == {"source": "Census", "frequency": "Yearly"}
 
-        metadata_input: List[DSMetadataItemType] = [
-            DSMetadataItemType(id="1", value="Value 1"),
-            DSMetadataItemType(id="2", value="Value 2"),
-        ]
-        _add_update_dataset_metadata(self.dataset, metadata_input)
-        self.assertEqual(self.dataset.datasetmetadata_set.count(), 2)
 
-        with patch(
-            "api.schema.dataset_schema._delete_existing_metadata"
-        ) as mock_delete:
-            _add_update_dataset_metadata(self.dataset, [])
-            mock_delete.assert_called_once_with(self.dataset)
+def test_new_list_replaces_all_saved_values(dataset: Dataset, fields: Any) -> None:
+    source, frequency = fields
+    _add_update_dataset_metadata(dataset, items((source, "Census"), (frequency, "Yearly")))
 
-        self.assertEqual(self.dataset.datasetmetadata_set.count(), 0)
+    _add_update_dataset_metadata(dataset, items((source, "Survey")))
 
-    @patch("api.schema.dataset_schema.Dataset.objects.create")
-    @patch("api.schema.dataset_schema.Metadata.objects.get")
-    def test_handle_non_existent_metadata_id(
-        self, mock_metadata_get: Mock, mock_dataset_create: Mock
-    ) -> None:
-        """Test handling non-existent metadata ID."""
-        mock_dataset_create.return_value = self.dataset
-        mock_metadata_get.side_effect = Metadata.DoesNotExist
+    assert saved_values(dataset) == {"source": "Survey"}
 
-        metadata_input: List[DSMetadataItemType] = [
-            DSMetadataItemType(id="non-existent-id", value="Value 1"),
-        ]
 
-        with self.assertRaises(ValueError) as context:
-            _add_update_dataset_metadata(self.dataset, metadata_input)
+def test_empty_list_keeps_saved_values(dataset: Dataset, fields: Any) -> None:
+    """The frontend sends [] when metadata did not change: nothing may be lost."""
+    source, _ = fields
+    _add_update_dataset_metadata(dataset, items((source, "Census")))
 
-        self.assertEqual(
-            str(context.exception), "Metadata with ID non-existent-id does not exist."
+    _add_update_dataset_metadata(dataset, [])
+
+    assert saved_values(dataset) == {"source": "Census"}
+
+
+def test_unknown_id_is_refused(dataset: Dataset, fields: Any) -> None:
+    source, _ = fields
+
+    with pytest.raises(ValueError, match="Metadata with ID 999999 does not exist."):
+        _add_update_dataset_metadata(
+            dataset, items((source, "Census")) + [DSMetadataItemType(id="999999", value="x")]
         )
 
-    @patch("api.schema.dataset_schema.Dataset.objects.create")
-    @patch("api.schema.dataset_schema.Metadata.objects.get")
-    def test_handle_disabled_metadata_field(
-        self, mock_metadata_get: Mock, mock_dataset_create: Mock
-    ) -> None:
-        """Test handling disabled metadata field."""
-        mock_dataset_create.return_value = self.dataset
-        mock_metadata_get.return_value = Mock(spec=Metadata, enabled=False)
 
-        metadata_input: List[DSMetadataItemType] = [
-            DSMetadataItemType(id="1", value="Value 1"),
-        ]
+def test_disabled_field_is_refused(dataset: Dataset) -> None:
+    hidden = metadata_field("hidden", enabled=False)
 
-        with self.assertRaises(ValueError) as context:
-            _add_update_dataset_metadata(self.dataset, metadata_input)
+    with pytest.raises(ValueError, match=f"Metadata with ID {hidden.id} is not enabled."):
+        _add_update_dataset_metadata(dataset, items((hidden, "x")))
 
-        self.assertEqual(str(context.exception), "Metadata with ID 1 is not enabled.")
+
+UPDATE_METADATA = """
+mutation($i: UpdateMetadataInput!) {
+  addUpdateDatasetMetadata(updateMetadataInput: $i) { success }
+}
+"""
+
+
+def update(user: Any, dataset: Dataset, metadata: List[Dict[str, str]], **extra: Any) -> Any:
+    return run_graphql(
+        UPDATE_METADATA, user, i={"dataset": str(dataset.id), "metadata": metadata, **extra}
+    )
+
+
+def test_mutation_saves_values(people: Any, dataset: Dataset, fields: Any) -> None:
+    source, _ = fields
+
+    assert_ok(update(people.editor, dataset, [{"id": str(source.id), "value": "Census"}]))
+
+    assert saved_values(dataset) == {"source": "Census"}
+
+
+def test_refused_item_leaves_dataset_unchanged(people: Any, dataset: Dataset, fields: Any) -> None:
+    """One bad item undoes the whole request: old values and description stay."""
+    source, _ = fields
+    _add_update_dataset_metadata(dataset, items((source, "Census")))
+    hidden = metadata_field("hidden", enabled=False)
+
+    result = update(
+        people.editor,
+        dataset,
+        [{"id": str(source.id), "value": "Survey"}, {"id": str(hidden.id), "value": "x"}],
+        description="changed",
+    )
+
+    assert_refused(result)
+    dataset.refresh_from_db()
+    assert dataset.description == "d"
+    assert saved_values(dataset) == {"source": "Census"}
+
+
+@pytest.mark.parametrize("who", ["anonymous", "stranger", "other_admin", "viewer"])
+def test_outsiders_cannot_change_values(
+    people: Any, dataset: Dataset, fields: Any, who: str
+) -> None:
+    source, _ = fields
+
+    assert_refused(update(getattr(people, who), dataset, [{"id": str(source.id), "value": "x"}]))
+
+    assert saved_values(dataset) == {}
