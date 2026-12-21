@@ -455,6 +455,8 @@ structlog.configure(
 # OpenTelemetry Configuration
 TELEMETRY_URL = os.getenv("TELEMETRY_URL", "http://otel-collector:4317")
 OTEL_SERVICE_NAME = "dataspace"
+# Print spans to stdout too (local debugging only). env.bool: "0"/"false" mean off.
+OTEL_CONSOLE_EXPORTER = env.bool("OTEL_CONSOLE_EXPORTER", default=False)
 OTEL_RESOURCE_ATTRIBUTES = {
     "service.namespace": "dataspace",
     "deployment.environment": os.getenv("ENVIRONMENT", "development"),
