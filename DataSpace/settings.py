@@ -271,6 +271,18 @@ STORAGE_REGION = env("STORAGE_REGION")
 STORAGE_ENV = env("STORAGE_ENV")
 STORAGE_PUBLIC_BASE_URL = env("STORAGE_PUBLIC_BASE_URL", default="")
 
+# Outbound email through the useSend SMTP proxy (STARTTLS on 587). The username
+# is "usesend" and the password is a per-sender useSend API key. With no
+# EMAIL_HOST, Django falls back to localhost:25 and sending fails loudly.
+EMAIL_HOST = env("EMAIL_HOST", default="localhost")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
+DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@mail.civicdataspace.in")
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+
 _S3_OPTIONS = {
     "bucket_name": STORAGE_BUCKET,
     "region_name": STORAGE_REGION,
