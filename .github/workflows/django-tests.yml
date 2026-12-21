@@ -51,14 +51,10 @@ jobs:
           cp .env.example .env
           mkdir -p logs
 
-      # tests/object_types/charts and the dataset metadata tests were left
-      # behind by the chart consolidation and fail on main: see #189.
       - name: Run tests
         env:
           TEST_DATA_DB_URL: postgres://postgres:postgres@localhost:5432/postgres
           # Fail the run instead of skipping the data_db tests if the database is missing.
           REQUIRE_DATA_DB_TESTS: "1"
         run: |
-          pytest tests/ \
-            --ignore=tests/object_types/charts \
-            --deselect tests/schema/test_dataset_schema.py::TestAddUpdateDatasetMetadata
+          pytest tests/
