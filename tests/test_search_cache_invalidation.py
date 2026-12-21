@@ -103,6 +103,42 @@ def test_publication_update_invalidates_cache() -> None:
     assert calls == [("index", True), ("invalidate", None)]
 
 
+CASES_REMAINS_PUBLISHED = [
+    (usecase_signals, "handle_usecase_publication", "UseCase", "UseCaseDocument", UseCaseStatus),
+    (
+        collaborative_signals,
+        "handle_collaborative_publication",
+        "Collaborative",
+        "CollaborativeDocument",
+        CollaborativeStatus,
+    ),
+]
+
+
+@pytest.mark.parametrize("module,handler,model,document,status", CASES_REMAINS_PUBLISHED)
+def test_update_while_published_invalidates_cache(module, handler, model, document, status) -> None:
+    """Editing an already-published usecase/collaborative must invalidate too, not just publish/unpublish."""
+    calls = []
+    instance = SimpleNamespace(pk=1, id=1, title="t", status=status.PUBLISHED)
+
+    doc = MagicMock()
+    doc.update.side_effect = lambda *a, **kw: calls.append(("index", kw.get("refresh")))
+    document_class = MagicMock(return_value=doc)
+    document_class.get.return_value = doc
+
+    model_class = MagicMock()
+    model_class.objects.get.return_value = SimpleNamespace(status=status.PUBLISHED)
+
+    with patch.object(module, model, model_class), patch.object(
+        module, document, document_class
+    ), patch.object(
+        module, "invalidate_search_cache", side_effect=lambda: calls.append(("invalidate", None))
+    ):
+        getattr(module, handler)(sender=None, instance=instance)
+
+    assert calls == [("index", True), ("invalidate", None)]
+
+
 def test_publication_invalidates_cache_even_when_index_write_fails() -> None:
     """A stale cached page must not outlive a failed write, so the bump still runs."""
     calls = []
@@ -160,5 +196,25 @@ def test_publication_hard_delete_without_document_does_not_invalidate() -> None:
         side_effect=lambda: calls.append("invalidate"),
     ):
         publication_signals.remove_publication_document(sender=None, instance=instance)
+
+    assert calls == []
+
+
+@pytest.mark.parametrize("module,handler,model,document,status", CASES_REMAINS_PUBLISHED)
+def test_staying_draft_does_not_invalidate_cache(module, handler, model, document, status) -> None:
+    """Nothing searchable changed, so nothing needs invalidating."""
+    calls = []
+    instance = SimpleNamespace(pk=1, id=1, title="t", status=status.DRAFT)
+
+    document_class = MagicMock()
+    model_class = MagicMock()
+    model_class.objects.get.return_value = SimpleNamespace(status=status.DRAFT)
+
+    with patch.object(module, model, model_class), patch.object(
+        module, document, document_class
+    ), patch.object(
+        module, "invalidate_search_cache", side_effect=lambda: calls.append("invalidate")
+    ):
+        getattr(module, handler)(sender=None, instance=instance)
 
     assert calls == []
