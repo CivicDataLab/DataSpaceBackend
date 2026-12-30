@@ -9,6 +9,7 @@ from api.models import (
     Collaborative,
     Dataset,
     Event,
+    ExternalContributor,
     Organization,
     Publication,
     UseCase,
@@ -842,6 +843,27 @@ class ChangeCollaborativePermission(OwnedItemPermission):
 class DeleteCollaborativePermission(ChangeCollaborativePermission):
     message = "You don't have permission to delete this collaborative"
     operation = "delete"
+
+
+class ManageExternalContributorPermission(BasePermission):  # type: ignore[misc]
+    """Changing or deleting an external contributor: whoever added it, or a superuser.
+
+    A missing record is refused like a forbidden one.
+    """
+
+    message = "You don't have permission to manage this external contributor"
+
+    def has_permission(self, source: Any, info: Info, **kwargs: Any) -> bool:
+        user = info.context.user
+        if not getattr(user, "is_authenticated", False):
+            return False
+        if user.is_superuser:
+            return True
+        contributor = find_by_id(
+            ExternalContributor,
+            kwargs.get("external_contributor_id") or _input_id(kwargs, "input"),
+        )
+        return contributor is not None and contributor.created_by_id == user.id
 
 
 class ChangeUseCaseDashboardPermission(OwnedItemPermission):

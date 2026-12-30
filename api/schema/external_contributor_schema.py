@@ -13,7 +13,10 @@ from api.types.type_external_contributor import (
     ExternalContributorOrder,
     TypeExternalContributor,
 )
-from authorization.graphql_permissions import IsAuthenticated
+from authorization.permissions import (
+    IsAuthenticated,
+    ManageExternalContributorPermission,
+)
 
 
 @strawberry.input
@@ -121,6 +124,7 @@ class Mutation:
             email=email_lower,
             designation=input.designation,
             bio=input.bio,
+            created_by=info.context.user,
             has_approved=True,  # Set to True when creating via mutation
         )
 
@@ -131,7 +135,9 @@ class Mutation:
 
         return TypeExternalContributor.from_django(external_contributor)
 
-    @strawberry_django.mutation(handle_django_errors=True, permission_classes=[IsAuthenticated])
+    @strawberry_django.mutation(
+        handle_django_errors=True, permission_classes=[ManageExternalContributorPermission]
+    )
     def update_external_contributor(
         self, info: Info, input: ExternalContributorInputPartial
     ) -> Optional[TypeExternalContributor]:
@@ -178,7 +184,9 @@ class Mutation:
         except ExternalContributor.DoesNotExist:
             raise ValueError(f"External contributor with ID {input.id} does not exist.")
 
-    @strawberry_django.mutation(handle_django_errors=False, permission_classes=[IsAuthenticated])
+    @strawberry_django.mutation(
+        handle_django_errors=False, permission_classes=[ManageExternalContributorPermission]
+    )
     def delete_external_contributor(self, info: Info, external_contributor_id: int) -> bool:
         """Delete an external contributor."""
         try:

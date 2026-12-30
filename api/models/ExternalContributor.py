@@ -22,6 +22,14 @@ class ExternalContributor(models.Model):
     designation = models.CharField(max_length=200, blank=True, null=True)
     bio = models.TextField(blank=True, null=True)
     has_approved = models.BooleanField(default=False)
+    # Who added this person; they and superusers may change or remove the record.
+    created_by = models.ForeignKey(
+        "authorization.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="added_external_contributors",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
