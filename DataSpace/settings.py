@@ -82,9 +82,15 @@ STRICT_URL_HANDLING = True
 SECURE_SSL_REDIRECT = False
 SECURITY_MIDDLEWARE_REDIRECT_HTTPS = False
 SECURE_PROXY_SSL_HEADER = None
-# Maximally permissive CORS settings to fix issues
-CORS_ORIGIN_ALLOW_ALL = True
-CORS_ALLOW_CREDENTIALS = True
+# Browsers may read API replies only on our own sites (#289): civicdataspace.in
+# and its subdomains (dev, collaborative subdomains, parakh). Each server can add
+# more, comma-separated, in CORS_EXTRA_ORIGINS (dev: http://localhost:3000 for a
+# frontend run locally). Callers sign in with the Authorization header, never
+# with cookies, so other sites' requests never carry our cookies (e.g. a Django
+# admin session).
+CORS_ALLOWED_ORIGIN_REGEXES = [r"^https://([a-z0-9-]+\.)*civicdataspace\.in$"]
+CORS_ALLOWED_ORIGINS = [o.strip() for o in env.list("CORS_EXTRA_ORIGINS", default=[]) if o.strip()]
+CORS_ALLOW_CREDENTIALS = False
 CORS_ALLOW_METHODS = ["*"]
 CORS_ALLOW_HEADERS = ["*"]
 CORS_EXPOSE_HEADERS = ["*"]
@@ -94,8 +100,6 @@ CORS_URLS_REGEX = r".*"
 
 # CORS preflight settings
 CORS_PREFLIGHT_MAX_AGE = 86400
-# Common CORS settings
-CORS_ALLOW_CREDENTIALS = True
 # CORS_ALLOW_METHODS = [
 #     "DELETE",
 #     "GET",
@@ -133,6 +137,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "authorization.apps.AuthorizationConfig",
     "api.apps.ApiConfig",
+    "emails.apps.EmailsConfig",
     "strawberry_django",
     "rest_framework",
     "rest_framework_simplejwt",
@@ -163,8 +168,12 @@ if DEBUG:
     INSTALLED_APPS.append("debug_toolbar")
     MIDDLEWARE.insert(1, "debug_toolbar.middleware.DebugToolbarMiddleware")
 
+# Defaults on; set RATE_LIMIT_ENABLED=False on dev so test runs aren't throttled.
+RATE_LIMIT_ENABLED = env.bool("RATE_LIMIT_ENABLED", default=True)
+if RATE_LIMIT_ENABLED:
+    MIDDLEWARE.append("api.middleware.rate_limit.rate_limit_middleware")
+
 MIDDLEWARE += [
-    "api.middleware.rate_limit.rate_limit_middleware",
     "authorization.middleware.KeycloakAuthenticationMiddleware",
     "authorization.middleware.activity_consent.ActivityConsentMiddleware",
 ]
@@ -251,8 +260,69 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/4.0/howto/static-files/
 
 # This STATIC_URL setting is overridden below
+# Uploaded media lives only in S3 (see STORAGES below). MEDIA_URL is kept as the
+# prefix of the legacy /public/<name> redirect route for links issued before S3.
 MEDIA_URL = "public/"
-MEDIA_ROOT = os.path.join(BASE_DIR, "files", "public")
+
+# S3 media storage. STORAGE_ENV prefixes every key (local, dev, prod) so one
+# bucket can hold several environments. Empty keys fall back to the boto3
+# credential chain, which is what ECS/EC2 task roles use.
+STORAGE_BUCKET = env("STORAGE_BUCKET")
+STORAGE_REGION = env("STORAGE_REGION")
+STORAGE_ENV = env("STORAGE_ENV")
+STORAGE_PUBLIC_BASE_URL = env("STORAGE_PUBLIC_BASE_URL", default="")
+
+# Outbound email through useSend. With an API key, emails go to its web API
+# (emails/backends.py); without one, through its SMTP proxy, set up below.
+USESEND_API_KEY = env("USESEND_API_KEY", default="")
+USESEND_BASE_URL = env("USESEND_BASE_URL", default="https://send.civicdatalab.in")
+USESEND_TO = env("USESEND_TO", default="")  # where send_test_email goes by default
+EMAIL_BACKEND = env(
+    "EMAIL_BACKEND",
+    default=(
+        "emails.backends.UseSendBackend"
+        if USESEND_API_KEY
+        else "django.core.mail.backends.smtp.EmailBackend"
+    ),
+)
+# The useSend SMTP proxy (STARTTLS on 587). The username
+# is "usesend" and the password is a per-sender useSend API key. With no
+# EMAIL_HOST, Django falls back to localhost:25 and sending fails loudly.
+EMAIL_HOST = env("EMAIL_HOST", default="localhost")
+EMAIL_PORT = env.int("EMAIL_PORT", default=587)
+EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
+EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
+EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
+EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
+DEFAULT_FROM_EMAIL = env(
+    "DEFAULT_FROM_EMAIL",
+    default=env("USESEND_FROM", default="no-reply@mail.civicdataspace.in"),
+)
+SERVER_EMAIL = DEFAULT_FROM_EMAIL
+# Optional limit on who this server may email; empty (the default) means everyone.
+EMAIL_ALLOWED_RECIPIENTS = env.list("EMAIL_ALLOWED_RECIPIENTS", default=[])
+
+_S3_OPTIONS = {
+    "bucket_name": STORAGE_BUCKET,
+    "region_name": STORAGE_REGION,
+    "access_key": env("STORAGE_ACCESS_KEY_ID", default="") or None,
+    "secret_key": env("STORAGE_SECRET_ACCESS_KEY", default="") or None,
+    "file_overwrite": False,
+    # The bucket enforces object ownership; access is granted by bucket policy, not ACLs.
+    "default_acl": None,
+}
+_S3_PUBLIC_OPTIONS = {
+    **_S3_OPTIONS,
+    "location": f"{STORAGE_ENV}/public",
+    "querystring_auth": False,
+    "custom_domain": STORAGE_PUBLIC_BASE_URL.split("://", 1)[-1].rstrip("/") or None,
+}
+_S3_PRIVATE_OPTIONS = {
+    **_S3_OPTIONS,
+    "location": f"{STORAGE_ENV}/private",
+    "querystring_auth": True,
+    "querystring_expire": 300,
+}
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/4.0/ref/settings/#default-auto-field
@@ -284,6 +354,7 @@ ELASTICSEARCH_INDEX_NAMES = {
     "search.documents.aimodel_document": "aimodel",
     "search.documents.publication_document": "publication",
     "search.documents.collaborative_document": "collaborative",
+    "search.documents.event_document": "event",
     "search.documents.publisher_document.OrganizationPublisherDocument": "organization_publisher",
     "search.documents.publisher_document.UserPublisherDocument": "user_publisher",
 }
@@ -302,12 +373,15 @@ PLATFORM_IMPORT_TIMEOUT = float(os.getenv("PLATFORM_IMPORT_TIMEOUT", "15"))
 # Absolute URLs written into exported metadata documents (dataset landing page,
 # download links). Override on any environment that is not production.
 PUBLIC_SITE_URL = os.getenv("PUBLIC_SITE_URL", "https://civicdataspace.in")
-PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "https://api.civicdataspace.in")
+PUBLIC_API_URL = os.getenv("PUBLIC_API_URL", "https://api.datakeep.civicdays.in")
 
-# DVC settings
-DVC_REPO_PATH = os.path.join(BASE_DIR, "dvc")
-DVC_REMOTE_NAME = os.getenv("DVC_REMOTE_NAME", None)
-DVC_REMOTE_URL = os.getenv("DVC_REMOTE_URL", None)
+# Hosts (and their subdomains) whose dashboards a use case may embed. Keep the
+# default in step with what the frontend should embed; set it per environment
+# as a comma-separated list to change it.
+DASHBOARD_EMBED_ORIGINS = env.list(
+    "DASHBOARD_EMBED_ORIGINS",
+    default=["analytics.civicdataspace.in", "justicehub.in", "public.tableau.com"],
+)
 
 # Django REST Framework settings
 REST_FRAMEWORK = {
@@ -373,6 +447,9 @@ LOGGING = {
             "level": "DEBUG" if DEBUG else "INFO",
             "propagate": True,
         },
+        # At DEBUG the AWS SDK logs every signed request, Authorization header
+        # included, and floods the log on each S3 call.
+        **{name: {"level": "WARNING"} for name in ("boto3", "botocore", "s3transfer", "urllib3")},
     },
 }
 
@@ -397,6 +474,8 @@ structlog.configure(
 # OpenTelemetry Configuration
 TELEMETRY_URL = os.getenv("TELEMETRY_URL", "http://otel-collector:4317")
 OTEL_SERVICE_NAME = "dataspace"
+# Print spans to stdout too (local debugging only). env.bool: "0"/"false" mean off.
+OTEL_CONSOLE_EXPORTER = env.bool("OTEL_CONSOLE_EXPORTER", default=False)
 OTEL_RESOURCE_ATTRIBUTES = {
     "service.namespace": "dataspace",
     "deployment.environment": os.getenv("ENVIRONMENT", "development"),
@@ -442,7 +521,7 @@ OTEL_INSTRUMENTATION_PACKAGES = [
 ]
 
 # Rate limiting settings
-RATELIMIT_ENABLE = True
+RATELIMIT_ENABLE = RATE_LIMIT_ENABLED
 RATELIMIT_USE_CACHE = "default"
 RATELIMIT_VIEW = "api.views.rate_limit_exceeded_view"
 
@@ -486,8 +565,16 @@ MIDDLEWARE.insert(
     "whitenoise.middleware.WhiteNoiseMiddleware",
 )
 
-# Use the simplest WhiteNoise storage configuration to avoid MIME type issues
-STATICFILES_STORAGE = "whitenoise.storage.StaticFilesStorage"
+# "public"/"private" are what model fields name through api.utils.storage. The
+# default is private so anything that falls back to default_storage is never
+# world-readable by accident.
+STORAGES = {
+    "default": {"BACKEND": "storages.backends.s3.S3Storage", "OPTIONS": _S3_PRIVATE_OPTIONS},
+    "public": {"BACKEND": "api.utils.storage.PublicS3Storage", "OPTIONS": _S3_PUBLIC_OPTIONS},
+    "private": {"BACKEND": "storages.backends.s3.S3Storage", "OPTIONS": _S3_PRIVATE_OPTIONS},
+    # Use the simplest WhiteNoise storage configuration to avoid MIME type issues
+    "staticfiles": {"BACKEND": "whitenoise.storage.StaticFilesStorage"},
+}
 
 # Disable compression to avoid MIME type issues
 WHITENOISE_ENABLE_COMPRESSION = False

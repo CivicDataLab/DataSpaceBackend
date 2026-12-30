@@ -284,16 +284,39 @@ class OrganizationAuditorsView(views.APIView):
             )
 
 
+def can_add_auditors_somewhere(user: User) -> bool:
+    """Superuser, or a role that can change at least one organisation.
+
+    The same right ``OrganizationAuditorsView`` needs to list or add auditors,
+    for any organisation, because the search route has no organisation.
+    """
+    if user.is_superuser:
+        return True
+    return OrganizationMembership.objects.filter(user=user, role__can_change=True).exists()
+
+
 class SearchUserByEmailView(views.APIView):
     """
     Search for a user by email.
-    Used to find users before adding them as auditors.
+    Used to find users before adding them as auditors, through the SDK's
+    ``auditors.search_user_by_email`` (other services call it, so the answer
+    must keep its shape).
+
+    Only callers who could add an auditor somewhere may search: before, any
+    signed-in account could check whether an address is registered and read
+    that person's name and id.
     """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request: Request) -> Response:
         """Search for a user by email."""
+        if not can_add_auditors_somewhere(request.user):  # type: ignore[arg-type]
+            return Response(
+                {"error": "You don't have permission to search users"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         email = request.query_params.get("email")
         if not email:
             return Response(

@@ -3,13 +3,13 @@
 from typing import Any, Dict, List, Optional, Tuple, Union, cast
 
 import structlog
-from elasticsearch_dsl import Q as ESQ
 from elasticsearch_dsl import Search
 from elasticsearch_dsl.query import Query as ESQuery
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny
 
 from api.models.AIModel import AIModel
+from api.utils.search_query import nested_paths, text_query
 from api.utils.telemetry_utils import trace_method
 from api.views.paginated_elastic_view import PaginatedElasticSearchAPIView
 from search.documents import AIModelDocument
@@ -19,6 +19,9 @@ logger = structlog.get_logger(__name__)
 
 class AIModelDocumentSerializer(serializers.ModelSerializer):
     """Serializer for AIModel document."""
+
+    public_id = serializers.CharField(required=False, allow_null=True)
+    url_slug = serializers.CharField(required=False, allow_null=True)
 
     tags = serializers.ListField()
     sectors = serializers.ListField()
@@ -77,6 +80,8 @@ class AIModelDocumentSerializer(serializers.ModelSerializer):
         model = AIModel
         fields = [
             "id",
+            "public_id",
+            "url_slug",
             "name",
             "display_name",
             "description",
@@ -173,15 +178,8 @@ class SearchAIModel(PaginatedElasticSearchAPIView):
 
     @trace_method(name="generate_q_expression", attributes={"component": "search_aimodel"})
     def generate_q_expression(self, query: str) -> Optional[Union[ESQuery, List[ESQuery]]]:
-        """Generate Elasticsearch Query expression."""
-        if query:
-            queries: List[ESQuery] = []
-            for field in self.searchable_fields:
-                queries.append(ESQ("fuzzy", **{field: {"value": query, "fuzziness": "AUTO"}}))
-        else:
-            queries = [ESQ("match_all")]
-
-        return ESQ("bool", should=queries, minimum_should_match=1)
+        """Analysed text query over the searchable fields (api/utils/search_query.py)."""
+        return text_query(query, self.searchable_fields, nested=nested_paths(self.document_class))
 
     @trace_method(name="add_filters", attributes={"component": "search_aimodel"})
     def add_filters(self, filters: Dict[str, str], search: Search) -> Search:

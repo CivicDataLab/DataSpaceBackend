@@ -8,7 +8,11 @@ from strawberry_django.pagination import OffsetPaginationInput
 
 from api.models import ExternalContributor
 from api.services.external_contributor_service import is_email_already_user
-from api.types.type_external_contributor import ExternalContributorFilter, ExternalContributorOrder, TypeExternalContributor
+from api.types.type_external_contributor import (
+    ExternalContributorFilter,
+    ExternalContributorOrder,
+    TypeExternalContributor,
+)
 from authorization.graphql_permissions import IsAuthenticated
 
 
@@ -97,7 +101,9 @@ class Query:
 @strawberry.type
 class Mutation:
     @strawberry_django.mutation(handle_django_errors=True, permission_classes=[IsAuthenticated])
-    def create_external_contributor(self, info: Info, input: ExternalContributorInput) -> TypeExternalContributor:
+    def create_external_contributor(
+        self, info: Info, input: ExternalContributorInput
+    ) -> TypeExternalContributor:
         """Create a new external contributor."""
         email_lower = input.email.lower().strip()
 
@@ -141,7 +147,9 @@ class Mutation:
                     .exclude(id=input.id)
                     .exists()
                 ):
-                    raise ValueError(f"An external contributor with email '{input.email}' already exists.")
+                    raise ValueError(
+                        f"An external contributor with email '{input.email}' already exists."
+                    )
                 if is_email_already_user(email_lower):
                     raise ValueError(
                         f"Email '{input.email}' is already registered as a user on the platform. "
@@ -159,8 +167,6 @@ class Mutation:
                 external_contributor.bio = input.bio
 
             if input.image is not None:
-                if external_contributor.image:
-                    external_contributor.image.delete(save=False)
                 external_contributor.image = input.image
 
             if input.has_approved is not None:
@@ -177,9 +183,9 @@ class Mutation:
         """Delete an external contributor."""
         try:
             external_contributor = ExternalContributor.objects.get(id=external_contributor_id)
-            if external_contributor.image:
-                external_contributor.image.delete(save=False)
             external_contributor.delete()
             return True
         except ExternalContributor.DoesNotExist:
-            raise ValueError(f"External contributor with ID {external_contributor_id} does not exist.")
+            raise ValueError(
+                f"External contributor with ID {external_contributor_id} does not exist."
+            )

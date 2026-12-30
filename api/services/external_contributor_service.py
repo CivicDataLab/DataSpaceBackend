@@ -43,13 +43,9 @@ def merge_external_contributor_into_user(user: User) -> bool:
             user.contributed_collaboratives.add(*external_contributor.collaboratives.all())
             user.contributed_publications.add(*external_contributor.publications.all())
 
-            # Delete the now-redundant ExternalContributor row.
-            image = external_contributor.image
+            # Delete the now-redundant row; media signals remove its image after commit.
             external_contributor.delete()
 
-        # Remove the image file only once the delete has committed.
-        if image:
-            image.delete(save=False)
         return True
     except Exception as e:
         # Never break login on merge failure; log and continue.

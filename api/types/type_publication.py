@@ -1,3 +1,4 @@
+import copy
 import uuid
 from datetime import date, datetime
 from typing import List, Optional, cast
@@ -26,7 +27,31 @@ from api.utils.enums import (
     PublicationStatus,
     UseCaseStatus,
 )
+from api.utils.qs_utils import StatusCount
+from api.utils.user_privacy import SHOW_PRIVATE
+from authorization.permissions import _user_manages_publication
 from authorization.types import TypeUser
+
+
+def _caller_can_change(info: Info, publication: Publication) -> bool:
+    """Whether the caller may edit this publication; cached per request (a
+    listing asks once per row)."""
+    request = info.context
+    cache = getattr(request, "_publication_change_access", None)
+    if cache is None:
+        cache = {}
+        try:
+            setattr(request, "_publication_change_access", cache)
+        except AttributeError:
+            pass  # context that takes no attributes: just don't cache
+    if publication.pk not in cache:
+        user = getattr(request, "user", None)
+        cache[publication.pk] = bool(
+            user
+            and getattr(user, "is_authenticated", False)
+            and _user_manages_publication(user, publication, "change")
+        )
+    return bool(cache[publication.pk])
 
 
 def _caller_can_see_links(info: Info, publication: Publication) -> bool:
@@ -129,8 +154,12 @@ class TypePublication(BaseType):
     title: str
     description: Optional[str]
     slug: str
+    public_id: str
     status: publication_status
-    authors: List[str]
+    authors: List[str] = strawberry_django.field(
+        description="Old saved author names; no longer set. Use contributors.",
+        deprecation_reason="No longer set; use contributors.",
+    )
     publication_date: Optional[date]
     license: publication_license
     external_source_link: Optional[str]
@@ -140,6 +169,39 @@ class TypePublication(BaseType):
     organization: Optional["TypeOrganization"]
     user: Optional["TypeUser"]
     resource_type: Optional["TypeResourceType"]
+
+    @strawberry.field(description="Link part for the publication page: title words + publicId.")
+    def url_slug(self) -> str:
+        return cast(Publication, self).url_slug
+
+    @strawberry.field(description="People without an account credited on this publication.")
+    def external_contributors(self, info: Info) -> List[TypeExternalContributor]:
+        """External contributors; unapproved ones are masked by their type."""
+        instance = cast(Publication, self)
+        return TypeExternalContributor.from_django_list(instance.external_contributors.all())
+
+    @strawberry.field(description="Users credited on this publication.")
+    def contributors(self, info: Info) -> List[TypeUser]:
+        """Contributor users; emails only for people who can edit the publication.
+
+        A published publication is public, so outsiders must not read the
+        contributors' email addresses through it.
+        """
+        instance = cast(Publication, self)
+        users = list(instance.contributors.all())
+        if _caller_can_change(info, instance):
+            shown_all = []
+            for user in users:
+                shown = copy.copy(user)  # the mark must not reach this row elsewhere
+                setattr(shown, SHOW_PRIVATE, True)
+                shown_all.append(shown)
+            return TypeUser.from_django_list(shown_all)
+        hidden = []
+        for user in users:
+            shown = copy.copy(user)  # never saved; leaves the prefetched row as is
+            shown.email = ""
+            hidden.append(shown)
+        return TypeUser.from_django_list(hidden)
 
     @strawberry.field
     def sectors(self, info: Info) -> List["TypeSector"]:
@@ -156,24 +218,6 @@ class TypePublication(BaseType):
         try:
             instance = cast(Publication, self)
             return TypeGeo.from_django_list(instance.geographies.all())
-        except (AttributeError, Publication.DoesNotExist):
-            return []
-
-    @strawberry.field
-    def contributors(self, info: Info) -> List["TypeUser"]:
-        """Contributors (registered users) on this publication."""
-        try:
-            instance = cast(Publication, self)
-            return TypeUser.from_django_list(instance.contributors.all())
-        except (AttributeError, Publication.DoesNotExist):
-            return []
-
-    @strawberry.field
-    def external_contributors(self, info: Info) -> List["TypeExternalContributor"]:
-        """External contributors on this publication."""
-        try:
-            instance = cast(Publication, self)
-            return TypeExternalContributor.from_django_list(instance.external_contributors.all())
         except (AttributeError, Publication.DoesNotExist):
             return []
 
@@ -255,3 +299,17 @@ class TypePublication(BaseType):
             return usecases + collabs
         except (AttributeError, Publication.DoesNotExist):
             return 0
+
+
+@strawberry.type
+class PublicationResponse:
+    """One page of a table listing (`publicationsTable`): rows, the total after
+    filters, and per-status counts for tab labels."""
+
+    data: List[TypePublication]
+    total_items_count: int
+    status_counts: List[StatusCount] = strawberry.field(
+        default_factory=list,
+        description="Counts per status with the same filters applied, except any status filter, "
+        "so tab labels stay stable when switching tabs.",
+    )

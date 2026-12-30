@@ -5,13 +5,14 @@ from django.db import models
 from django.db.models import Sum
 from django.utils.text import slugify
 
-from api.utils.django_utils import retry_on_slug_collision
 from api.utils.enums import (
+    ChartStatus,
     DatasetAccessType,
     DatasetLicense,
     DatasetStatus,
     DatasetType,
 )
+from api.utils.public_links import PUBLIC_ID_LENGTH, build_url_slug, save_with_public_id
 
 if TYPE_CHECKING:
     from api.models.DataSpace import DataSpace
@@ -36,7 +37,10 @@ class Dataset(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=300, unique=False, blank=True)
     description = models.CharField(max_length=1000, unique=False, blank=True, null=True)
-    slug = models.SlugField(max_length=255, unique=True)
+    # Kept for older readers (SDK, search); no longer unique. Links use
+    # public_id, see api/utils/public_links.py.
+    slug = models.SlugField(max_length=255)
+    public_id = models.CharField(max_length=PUBLIC_ID_LENGTH, unique=True, editable=False)
     organization = models.ForeignKey(
         "api.Organization",
         on_delete=models.SET_NULL,
@@ -84,15 +88,13 @@ class Dataset(models.Model):
 
     def save(self, *args: Any, **kwargs: Any) -> None:
         if not self.slug:
-            self.slug = slugify(self.title)
-        base_slug = self.slug
+            self.slug = slugify(self.title)[:255]
+        save_with_public_id(self, lambda: super(Dataset, self).save(*args, **kwargs))
 
-        def disambiguate(attempt: int) -> None:
-            self.slug = f"{base_slug}-{attempt}"
-
-        retry_on_slug_collision(
-            lambda: super(Dataset, self).save(*args, **kwargs), disambiguate
-        )
+    @property
+    def url_slug(self) -> str:
+        """Link part for the dataset page, e.g. ``city-air-quality-index-k3x9m2qa7b1z``."""
+        return build_url_slug(self.title, self.public_id)
 
     @property
     def tags_indexing(self) -> list[str]:
@@ -151,12 +153,13 @@ class Dataset(models.Model):
 
     @property
     def has_charts(self) -> bool:
-        """Has charts or chart images.
+        """Has published charts or chart images (draft ones are not shown publicly).
 
         Used in Elasticsearch indexing.
         """
-        has_charts = self.resources.filter(resourcechartdetails__isnull=False).exists()
-        has_chart_images = self.chart_images.exists()
+        published = ChartStatus.PUBLISHED.value
+        has_charts = self.resources.filter(resourcechartdetails__status=published).exists()
+        has_chart_images = self.chart_images.filter(status=published).exists()
         return has_charts or has_chart_images
 
     @property

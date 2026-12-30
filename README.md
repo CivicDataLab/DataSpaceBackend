@@ -30,6 +30,10 @@ The backend uses Keycloak for authentication, providing a secure and scalable so
 
 For detailed information about the Keycloak integration, see the [Keycloak Integration Documentation](docs/keycloak_integration.md).
 
+For how uploaded files are stored, uploaded and deleted, see [Media storage](docs/media_storage.md).
+
+For how to write and add emails, see [Email guidelines](docs/email_guidelines.md).
+
 ## Getting Started
 
 ### Prerequisites

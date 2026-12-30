@@ -4,6 +4,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from django.core.cache import cache
+from django.core.exceptions import ValidationError
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
@@ -11,6 +12,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from api.models.AIModel import AIModel, ModelEndpoint
+from api.utils.aimodel_access import can_view_ai_model
+from api.utils.user_privacy import public_display_name
 
 AIMODEL_DETAIL_CACHE_TTL = 60 * 15  # 15 minutes
 
@@ -106,7 +109,8 @@ class AIModelDetailSerializer(serializers.ModelSerializer):
         if obj.user:
             return {
                 "id": str(obj.user.id),
-                "name": obj.user.get_full_name() or obj.user.username,
+                # Never the login name itself: it is often an email address.
+                "name": obj.user.get_full_name() or public_display_name(obj.user.username),
                 "profile_picture": (
                     obj.user.profile_picture.url if obj.user.profile_picture else None
                 ),
@@ -122,20 +126,26 @@ class AIModelDetailView(APIView):
     def get(self, request: Request, model_id: str) -> Response:
         """Get AI model details."""
         try:
+            # Visibility first: the cache is shared by every caller (#293).
+            model = AIModel.objects.prefetch_related(
+                "tags", "sectors", "geographies", "endpoints", "organization", "user"
+            ).get(id=model_id)
+            if not can_view_ai_model(request.user, model):
+                # Same answer as a missing ID, so drafts are not revealed.
+                return Response({"error": "AI Model not found"}, status=404)
+
             cache_key = f"aimodel_detail:{model_id}"
             cached = cache.get(cache_key)
             if cached:
                 return Response(cached)
 
-            model = AIModel.objects.prefetch_related(
-                "tags", "sectors", "geographies", "endpoints", "organization", "user"
-            ).get(id=model_id)
-
             serializer = AIModelDetailSerializer(model)
             cache.set(cache_key, serializer.data, timeout=AIMODEL_DETAIL_CACHE_TTL)
             return Response(serializer.data)
 
-        except AIModel.DoesNotExist:
+        # An id that can't be a key (ValueError for an int key, ValidationError for a
+        # UUID key) is just an unknown model, not a server error.
+        except (AIModel.DoesNotExist, ValueError, ValidationError):
             return Response({"error": "AI Model not found"}, status=404)
         except Exception as e:
             logger.exception("Unexpected exception in AIModelDetailView.get")

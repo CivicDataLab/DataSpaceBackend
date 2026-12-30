@@ -1,6 +1,5 @@
 """Initialize OpenTelemetry instrumentation."""
 
-import os
 from typing import Any, Optional
 
 from django.conf import settings
@@ -53,8 +52,8 @@ def setup_telemetry(service_name: Optional[str] = None) -> trace.Tracer:
     tracer_provider = TracerProvider(resource=resource)
     tracer_provider.add_span_processor(BatchSpanProcessor(otlp_trace_exporter))
 
-    # Add console exporter in development for debugging
-    if settings.DEBUG:
+    # Console exporter only when explicitly requested (OTEL_CONSOLE_EXPORTER=1)
+    if settings.OTEL_CONSOLE_EXPORTER:
         tracer_provider.add_span_processor(BatchSpanProcessor(ConsoleSpanExporter()))
 
     # Set global tracer provider
@@ -92,13 +91,26 @@ def setup_telemetry(service_name: Optional[str] = None) -> trace.Tracer:
     return trace.get_tracer(__name__)
 
 
+_REDACTED_HEADERS = {"authorization", "cookie", "set-cookie"}
+
+
+def _safe_headers(headers: Any) -> str:
+    """Return headers as a string with credential-bearing values redacted."""
+    return str(
+        {
+            k: "[REDACTED]" if k.lower() in _REDACTED_HEADERS else v
+            for k, v in dict(headers).items()
+        }
+    )
+
+
 def _add_request_attributes(span: trace.Span, request: Any) -> None:
     """Add request attributes to span."""
     if not hasattr(request, "headers"):
         return
 
     # Add request headers as span attributes
-    span.set_attribute("http.request.headers", str(dict(request.headers)))
+    span.set_attribute("http.request.headers", _safe_headers(request.headers))
 
     # Add user information if available
     if hasattr(request, "user") and request.user.is_authenticated:
@@ -112,7 +124,7 @@ def _add_response_attributes(span: trace.Span, response: Any) -> None:
         return
 
     # Add response headers and status
-    span.set_attribute("http.response.headers", str(dict(response.headers)))
+    span.set_attribute("http.response.headers", _safe_headers(response.headers))
     if hasattr(response, "status_code"):
         span.set_attribute("http.status_code", response.status_code)
 

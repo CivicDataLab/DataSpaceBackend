@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ subject }}</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f6f6f7;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f6f6f7;">
+    <tr>
+      <td align="center" style="padding:24px 12px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px; background-color:#ffffff; border-top:4px solid #0b3865; font-family:Arial, Helvetica, sans-serif; color:#202223;">
+          <tr>
+            <td style="padding:24px 32px 0;">
+              <a href="{{ site_url }}"><img src="https://civicdataspace.in/dataspacelogosep2025.png" width="150" alt="CivicDataSpace" style="display:block; width:150px; height:auto; border:0; color:#0b3865; font-size:18px; font-weight:bold;"></a>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:16px 32px 32px; font-size:16px; line-height:24px;">
+              <h1 style="margin:0 0 16px; font-size:22px; line-height:30px; color:#0b3865;">{{ subject }}</h1>
+              <p style="margin:0;">{{ actor_name }} invited you to join <strong>{{ organization_name }}</strong> on CivicDataSpace, a platform for sharing public-interest data.</p>
+              <p style="margin:12px 0 0;">Your role will be <strong>{{ role_name }}</strong>. You'll be asked to sign in, or to create an account if you don't have one.</p>
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
+                <tr>
+                  <td style="background-color:#0b3865; border-radius:4px;">
+                    <a href="{{ invite_url }}" style="display:inline-block; padding:12px 24px; font-size:16px; font-weight:bold; color:#ffffff; text-decoration:none;">Accept invite</a>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:24px 0 0;">This invite expires on {{ expires_on|date:"j F Y" }}. If you weren't expecting it, you can ignore this email.</p>
+              <p style="margin:12px 0 0; font-size:13px; line-height:20px; color:#6d7175;">Button not working? Copy this link into your browser:<br><a href="{{ invite_url }}" style="color:#0b3865; word-break:break-all;">{{ invite_url }}</a></p>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:16px 0 0; font-family:Arial, Helvetica, sans-serif; font-size:13px; line-height:20px; color:#6d7175;">
+          You're getting this because {{ actor_name }} entered this address to invite you.<br>
+          Sent by <a href="{{ site_url }}" style="color:#6d7175;">CivicDataSpace</a>.
+          Questions? Write to <a href="mailto:info@civicdatalab.in" style="color:#6d7175;">info@civicdatalab.in</a>.
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

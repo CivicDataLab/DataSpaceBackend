@@ -55,7 +55,11 @@ def handle_collaborative_publication(sender: Any, instance: Collaborative, **kwa
             )
 
         # After the index write, never before it: see invalidate_search_cache.
-        if status_changing_to_published or status_changing_from_published:
+        # remains_published also changes what search should show (an edit to
+        # a published collaborative changes its title/description in the
+        # index), so it must invalidate too, not just the publish/unpublish
+        # transitions.
+        if status_changing_to_published or status_changing_from_published or remains_published:
             invalidate_search_cache()
             logger.info("Invalidated search cache for collaborative", collaborative_id=instance.id)
 

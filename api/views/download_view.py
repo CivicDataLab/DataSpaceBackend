@@ -6,7 +6,14 @@ import magic
 from asgiref.sync import sync_to_async
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.uploadedfile import UploadedFile
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
+from django.http import (
+    FileResponse,
+    HttpRequest,
+    HttpResponse,
+    HttpResponseRedirect,
+    JsonResponse,
+)
+from django.http.response import HttpResponseBase
 from pyecharts.charts.chart import Chart
 from pyecharts.render import make_snapshot
 from selenium import webdriver
@@ -17,6 +24,7 @@ from snapshot_selenium import snapshot
 from api.models import Resource, ResourceChartDetails, ResourceChartImage
 from api.types.type_resource_chart import chart_base
 from api.utils.enums import DataType
+from api.utils.storage import attachment_url
 
 
 @sync_to_async
@@ -46,7 +54,7 @@ def get_chart_image(id: uuid.UUID) -> ResourceChartImage:
 @sync_to_async
 def get_resource_response(
     resource: Resource, request: Optional[HttpRequest] = None
-) -> HttpResponse:
+) -> HttpResponseBase:
     """Get file response for a resource."""
     # Link-only (platform-imported) resources: we hold no bytes, send the
     # user to the file on the source platform. Still counts as a download.
@@ -62,25 +70,18 @@ def get_resource_response(
     if not file_details or not file_details.file:
         return JsonResponse({"error": "File not found"}, status=404)
 
-    response = HttpResponse(file_details.file.read(), content_type="application/octet-stream")
+    basename = str(file_details.file.name).split("/")[-1] or f"resource_{resource.name}.csv"
 
-    # Handle filename and basename explicitly
-    default_name = f"resource_{resource.name}.csv"
-    if file_details.file.name:
-        filename = str(file_details.file.name)
-        # Get last part of path, fallback to default if empty
-        parts = filename.split("/")
-        basename = parts[-1] if parts else default_name
-    else:
-        basename = default_name
+    # Dataset files can be large: send the client to a presigned S3 URL instead
+    # of streaming the bytes through an app worker.
+    response = HttpResponseRedirect(attachment_url(file_details.file, basename))
+    # The URL expires in minutes and each hit counts as a download: never cache it.
+    response["Cache-Control"] = "no-store"
 
-    # Increment download count
     resource.download_count += 1
-    resource.save()
+    resource.save(update_fields=["download_count"])
 
     _track_download(resource, request)
-
-    response["Content-Disposition"] = f'attachment; filename="{basename}"'
     return response
 
 
@@ -98,12 +99,12 @@ def _track_download(resource: Resource, request: Optional[HttpRequest]) -> None:
 
 
 @sync_to_async
-def get_chart_image_response(chart_image: ResourceChartImage) -> HttpResponse:
+def get_chart_image_response(chart_image: ResourceChartImage) -> HttpResponseBase:
     """Get file response for a chart image."""
     if not chart_image.image:
         return JsonResponse({"error": "File not found"}, status=404)
 
-    response = HttpResponse(chart_image.image.read(), content_type="application/octet-stream")
+    response = FileResponse(chart_image.image.open("rb"), content_type="application/octet-stream")
 
     # Handle filename and basename explicitly
     default_name = f"chart_{chart_image.id}.png"
@@ -119,7 +120,7 @@ def get_chart_image_response(chart_image: ResourceChartImage) -> HttpResponse:
     return response
 
 
-async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpResponse:
+async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpResponseBase:
     """Handle download requests for resources, chart images, and charts."""
     try:
         if type == "resource":
@@ -150,9 +151,9 @@ async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpRespon
                 return response
 
             except ObjectDoesNotExist:
-                return HttpResponse("Chart not found", content_type="text/plain")
+                return JsonResponse({"error": "Chart not found"}, status=404)
 
-        return HttpResponse("Invalid type", content_type="text/plain")
+        return JsonResponse({"error": "Unknown download type"}, status=404)
     except RuntimeError as e:
         if "no running event loop" in str(e):
             import asyncio

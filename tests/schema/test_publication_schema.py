@@ -127,7 +127,6 @@ def valid_create_vars(resource_type, sector, geography, **overrides):
         "input": {
             "title": "Rainfall Findings",
             "description": "A study of rainfall.",
-            "authors": ["Ada Lovelace"],
             "publicationDate": "2024-01-01",
             "license": "CC_BY_4_0_ATTRIBUTION",
             "resourceTypeId": str(resource_type.id),
@@ -275,10 +274,9 @@ class TestCreate:
 # Update / role gating
 # --------------------------------------------------------------------------- #
 def _make_publication(user, org, resource_type, status=PublicationStatus.DRAFT):
-    return Publication.objects.create(
+    publication = Publication.objects.create(
         title="Existing",
         description="d",
-        authors=["A"],
         publication_date=date(2024, 1, 1),
         license="CC_BY_4_0_ATTRIBUTION",
         resource_type=resource_type,
@@ -286,6 +284,8 @@ def _make_publication(user, org, resource_type, status=PublicationStatus.DRAFT):
         user=user,
         status=status,
     )
+    publication.contributors.add(user)
+    return publication
 
 
 @pytest.mark.django_db

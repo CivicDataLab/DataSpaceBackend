@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional
 import strawberry
 import strawberry_django
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import QuerySet
 from strawberry.types import Info
 from strawberry_django.pagination import OffsetPaginationInput
 
@@ -21,6 +22,7 @@ from api.types.type_aimodel import (
     AIModelLifecycleStageEnum,
     AIModelOrder,
     AIModelProviderEnum,
+    AIModelResponse,
     AIModelStatusEnum,
     AIModelTypeEnum,
     AIModelVersionFilter,
@@ -33,9 +35,35 @@ from api.types.type_aimodel import (
     TypeModelEndpoint,
     TypeVersionProvider,
 )
+from api.utils.aimodel_access import (
+    can_view_ai_model,
+    is_published_ai_model,
+    published_ai_models,
+)
+from api.utils.enums import AIModelFramework, HFModelClass
 from api.utils.graphql_telemetry import trace_resolver
+from api.utils.input_checks import (
+    API_TIMEOUT_RANGE,
+    MAX_RETRIES_RANGE,
+    blank_error,
+    choice_error,
+    range_error,
+    too_long_error,
+    url_error,
+    whitespace_error,
+)
+from api.utils.organization_access import can_list_organization
+from api.utils.outbound_url import public_url_error
+from api.utils.public_links import parse_public_id
+from api.utils.qs_utils import (
+    FilterSpec,
+    SortSpec,
+    get_pagination_window,
+    status_counts,
+)
 from authorization.graphql_permissions import IsAuthenticated
 from authorization.models import OrganizationMembership, Role
+from authorization.permissions import CreateAIModelPermission
 
 
 @trace_resolver(name="update_aimodel_tags", attributes={"component": "aimodel"})
@@ -281,6 +309,201 @@ class UpdateVersionProviderInput:
     config: Optional[strawberry.scalars.JSON] = None
 
 
+# Fields a table client may filter or sort on. Explicit allowlists are what
+# stop arbitrary columns (and relations) from becoming queryable.
+AI_MODELS_TABLE_FILTER_FIELDS = [
+    "id",
+    "name",
+    "display_name",
+    "status",
+    "model_type",
+    "provider",
+    "domain",
+    "organization",
+    "organization__slug",
+    "sectors__id",
+    "sectors__slug",
+    "sectors__name",
+    "geographies__id",
+    "geographies__name",
+    "geographies__code",
+    "tags__value",
+    "created_at",
+    "updated_at",
+]
+AI_MODELS_TABLE_SORT_FIELDS = [
+    "name",
+    "display_name",
+    "created_at",
+    "updated_at",
+    "status",
+    "model_type",
+    "provider",
+]
+
+
+def _check_input(*messages: Optional[str]) -> None:
+    """Raise the first failed input check (#292): mutations save without full_clean."""
+    for message in messages:
+        if message:
+            raise DjangoValidationError(message)
+
+
+def _duplicate_version_error(
+    model: AIModel, label: str, exclude_id: Optional[int] = None
+) -> Optional[str]:
+    """Message when another version of `model` has `label`.
+
+    Checked before saving: the unique rule's own error names no field, so the client
+    got no message for it (#349).
+    """
+    others = AIModelVersion.objects.filter(ai_model=model, version=label)
+    if exclude_id is not None:
+        others = others.exclude(id=exclude_id)
+    return f"Version {label} already exists for this model." if others.exists() else None
+
+
+def _provider_checks(input: CreateVersionProviderInput | UpdateVersionProviderInput) -> None:
+    _check_input(
+        url_error(input.api_endpoint_url, "API endpoint URL", schemes=["http", "https"]),
+        # Calls refuse these too; checking on save gives the owner the error early.
+        public_url_error(input.api_endpoint_url),
+        range_error(input.api_timeout_seconds, "API timeout (seconds)", *API_TIMEOUT_RANGE),
+        # Plain strings in the input, so the model's choices are never applied (#364)
+        choice_error(input.hf_model_class, HFModelClass.values, "Hugging Face model class"),
+        choice_error(input.framework, AIModelFramework.values, "Framework"),
+    )
+
+
+def _endpoint_checks(
+    url: Optional[str],
+    timeout_seconds: Optional[int],
+    max_retries: Optional[int],
+    rate_limit_per_minute: Optional[int],
+) -> None:
+    """Same rules as version providers for the fields both have (#348). The server never
+    calls ModelEndpoint.url, so there is no public-address check here."""
+    _check_input(
+        url_error(url, "Endpoint URL", schemes=["http", "https"]),
+        too_long_error(ModelEndpoint, "url", url, "Endpoint URL"),
+        range_error(timeout_seconds, "Timeout (seconds)", *API_TIMEOUT_RANGE),
+        range_error(max_retries, "Max retries", *MAX_RETRIES_RANGE),
+        range_error(rate_limit_per_minute, "Rate limit per minute", 1),
+    )
+
+
+# Sent to the model provider exactly as saved. A stray space, easy to paste unseen
+# into the masked key field, made every call to the model fail with 401.
+_PROVIDER_TOKEN_FIELDS = {
+    "api_key": "API key",
+    "hf_auth_token": "Hugging Face token",
+    "api_key_prefix": "API key prefix",
+    "api_auth_header_name": "Auth header name",
+    "provider_model_id": "Provider model ID",
+    "api_response_path": "Response path",
+}
+
+
+# With these auth types the key is a whole header value ("Token abc") or
+# "username:password", which may contain spaces.
+_KEY_MAY_CONTAIN_SPACES = {"CUSTOM", "BASIC"}
+
+
+def _clean_provider_tokens(input: Any, auth_type: Any) -> None:
+    """Trim the ends of these fields on `input` and refuse whitespace left inside them."""
+    auth_type = getattr(auth_type, "value", auth_type)
+    for field, label in _PROVIDER_TOKEN_FIELDS.items():
+        value = getattr(input, field, None)
+        if isinstance(value, str):
+            value = value.strip()
+            setattr(input, field, value)
+            if field == "api_key" and auth_type in _KEY_MAY_CONTAIN_SPACES:
+                continue
+            _check_input(whitespace_error(value, label))
+
+
+_AUTH_TYPE_LABELS = {
+    "BEARER": "Bearer token",
+    "API_KEY": "API key",
+    "BASIC": "Basic",
+    "OAUTH2": "OAuth 2.0",
+    "CUSTOM": "Custom header",
+}
+
+
+def _credentials_error(
+    provider: Any,
+    auth_type: Any,
+    api_key: Optional[str],
+    api_headers: Any,
+    auth_header_name: str,
+) -> Optional[str]:
+    """Message when the provider's auth type has no credential to send (#363).
+
+    ModelAPIClient sends the auth header only when a key is saved, so a provider saved
+    without one failed every call with 401. A credential typed straight into the headers
+    under the auth header name is sent as is, so it counts. Hugging Face providers go
+    through ModelHFClient, where the token is optional for public models.
+    """
+    provider = getattr(provider, "value", provider)
+    auth_type = getattr(auth_type, "value", auth_type)
+    if provider == "HUGGINGFACE" or auth_type not in _AUTH_TYPE_LABELS:
+        return None
+    if api_key:
+        if auth_type == "BASIC" and ":" not in api_key:
+            return "Basic authentication needs the API key as username:password."
+        return None
+    if isinstance(api_headers, dict):
+        header = auth_header_name.lower()
+        if any(
+            name.lower() == header and str(value).strip() for name, value in api_headers.items()
+        ):
+            return None
+    return (
+        f"An API key is required for {_AUTH_TYPE_LABELS[auth_type]} authentication. "
+        "Choose No authentication if the model's API needs none."
+    )
+
+
+def _check_version_credentials(version: AIModelVersion) -> None:
+    """Refuse to publish a version whose active providers can't authenticate.
+
+    Providers saved before #363 may have no credentials.
+    """
+    for provider in version.providers.filter(is_active=True):
+        _check_input(
+            _credentials_error(
+                provider.provider,
+                provider.api_auth_type,
+                provider.api_key,
+                provider.api_headers,
+                provider.api_auth_header_name,
+            )
+        )
+
+
+def _visible_ai_models(info: Info, include_public: Optional[bool] = False) -> QuerySet:
+    """The AI models a caller may list; `aiModels` and `aiModelsTable` share it."""
+    organization = info.context.context.get("organization")
+    user = info.context.user
+    public = published_ai_models()
+    if organization:
+        queryset = (
+            AIModel.objects.filter(organization=organization)
+            if can_list_organization(user, organization)
+            else AIModel.objects.none()
+        )
+    elif not user.is_authenticated:
+        queryset = public
+    elif user.is_superuser:
+        queryset = AIModel.objects.all()
+    else:
+        queryset = AIModel.objects.filter(user=user, organization=None)
+    if include_public:
+        queryset = queryset | public
+    return queryset.distinct()
+
+
 @strawberry.type
 class Query:
     """Queries for AI Models."""
@@ -299,23 +522,7 @@ class Query:
         order: Optional[AIModelOrder] = strawberry.UNSET,
     ) -> List[TypeAIModel]:
         """Get all AI models."""
-        organization = info.context.context.get("organization")
-        user = info.context.user
-
-        if organization:
-            queryset = AIModel.objects.filter(organization=organization)
-        else:
-            # If user is authenticated
-            if user.is_authenticated:
-                # If user is superuser, show all models
-                if user.is_superuser:
-                    queryset = AIModel.objects.all()
-                else:
-                    # For authenticated users, show their models
-                    queryset = AIModel.objects.filter(user=user, organization=None)
-            else:
-                # For non-authenticated users, only show public active models
-                queryset = AIModel.objects.filter(is_public=True, is_active=True)
+        queryset = _visible_ai_models(info)
 
         if filters is not strawberry.UNSET:
             queryset = strawberry_django.filters.apply(filters, queryset, info)
@@ -331,30 +538,62 @@ class Query:
         return TypeAIModel.from_django_list(list(queryset))
 
     @strawberry.field
+    @trace_resolver(name="ai_models_table", attributes={"component": "aimodel"})
+    def ai_models_table(
+        self,
+        info: Info,
+        filters: Optional[List[FilterSpec]] = None,
+        sort_options: Optional[List[SortSpec]] = None,
+        limit: int = 50,
+        offset: int = 0,
+        include_public: Optional[bool] = False,
+    ) -> AIModelResponse:
+        """AI models for a table UI: client-driven filters, sortable columns and
+        page controls backed by a real total count.
+
+        Additive next to `aiModels`, with the same visibility rules, plus
+        public, active models when `include_public` is set. Filters are `{field,
+        condition, value}` and sorts are `{field, direction}`, limited to the
+        allowlists above; anything else is a GraphQL error naming the allowed
+        fields. Default order: newest first.
+        """
+        visible = _visible_ai_models(info, include_public)
+        window = get_pagination_window(
+            visible,
+            limit=limit,
+            offset=offset,
+            filters=filters,
+            filtering_allowed_fields=AI_MODELS_TABLE_FILTER_FIELDS,
+            sort_options=sort_options or [SortSpec(field="created_at", direction="desc")],
+            sorting_allowed_fields=AI_MODELS_TABLE_SORT_FIELDS,
+        )
+        return AIModelResponse(
+            data=TypeAIModel.from_django_list(window["data"]),
+            total_items_count=window["total_items_count"],
+            status_counts=status_counts(visible, filters, AI_MODELS_TABLE_FILTER_FIELDS),
+        )
+
+    @strawberry.field
     @trace_resolver(name="get_ai_model", attributes={"component": "aimodel"})
-    def get_ai_model(self, info: Info, model_id: int) -> Optional[TypeAIModel]:
-        """Get an AI model by ID."""
+    def get_ai_model(
+        self,
+        info: Info,
+        model_id: Optional[int] = None,
+        public_id: Optional[str] = None,
+    ) -> Optional[TypeAIModel]:
+        """Get an AI model by ID, or by its link (``urlSlug``) or ``publicId``."""
         user = info.context.user
         try:
-            model = AIModel.objects.get(id=model_id)
+            if model_id is not None:
+                model = AIModel.objects.get(id=model_id)
+            else:
+                parsed = parse_public_id(public_id)
+                if parsed is None:
+                    return None
+                model = AIModel.objects.get(public_id=parsed)
 
-            # Check permissions
-            if model.is_public and model.is_active:
+            if can_view_ai_model(user, model):
                 return TypeAIModel.from_django(model)
-
-            if not user.is_authenticated:
-                return None
-
-            if user.is_superuser or model.user == user:
-                return TypeAIModel.from_django(model)
-
-            if model.organization:
-                org_member = OrganizationMembership.objects.filter(
-                    user=user, organization=model.organization
-                ).first()
-                if org_member and org_member.role.can_view:
-                    return TypeAIModel.from_django(model)
-
             return None
         except AIModel.DoesNotExist:
             return None
@@ -367,19 +606,8 @@ class Query:
         try:
             model = AIModel.objects.get(id=model_id)
 
-            # Check permissions
-            if not model.is_public and not user.is_authenticated:
+            if not can_view_ai_model(user, model):
                 return []
-
-            if not model.is_public and model.user != user and not user.is_superuser:
-                if model.organization:
-                    org_member = OrganizationMembership.objects.filter(
-                        user=user, organization=model.organization
-                    ).first()
-                    if not org_member or not org_member.role.can_view:
-                        return []
-                else:
-                    return []
 
             endpoints = ModelEndpoint.objects.filter(model=model)
             return TypeModelEndpoint.from_django_list(list(endpoints))
@@ -393,7 +621,7 @@ class Mutation:
 
     @strawberry.mutation
     @BaseMutation.mutation(
-        permission_classes=[IsAuthenticated],
+        permission_classes=[CreateAIModelPermission],
         trace_name="create_ai_model",
         trace_attributes={"component": "aimodel"},
         track_activity={
@@ -427,6 +655,8 @@ class Mutation:
 
         # Prepare metadata
         metadata: Any = input.metadata or {}
+
+        _check_input(range_error(input.max_tokens, "Max tokens", 1))
 
         try:
             model = AIModel.objects.create(
@@ -501,6 +731,8 @@ class Mutation:
             else:
                 raise DjangoValidationError("You don't have permission to update this model.")
 
+        was_published = is_published_ai_model(model)
+
         # Update fields
         if input.name is not None:
             model.name = input.name
@@ -515,6 +747,7 @@ class Mutation:
         if input.supports_streaming is not None:
             model.supports_streaming = input.supports_streaming
         if input.max_tokens is not None:
+            _check_input(range_error(input.max_tokens, "Max tokens", 1))
             model.max_tokens = input.max_tokens
         if input.supported_languages is not None:
             model.supported_languages = input.supported_languages
@@ -536,6 +769,12 @@ class Mutation:
             model.model_type = input.model_type
         if input.provider is not None:
             model.provider = input.provider
+
+        # This makes the model public; calls then run on its latest version (#363).
+        if is_published_ai_model(model) and not was_published:
+            version = model.versions.filter(is_latest=True).first() or model.versions.first()
+            if version:
+                _check_version_credentials(version)
 
         model.save()
 
@@ -628,6 +867,12 @@ class Mutation:
                     "You don't have permission to add endpoints to this model."
                 )
 
+        if not input.url.strip():
+            raise DjangoValidationError("Endpoint URL is required.")
+        _endpoint_checks(
+            input.url, input.timeout_seconds, input.max_retries, input.rate_limit_per_minute
+        )
+
         # If this is primary, unset other primary endpoints
         if input.is_primary:
             ModelEndpoint.objects.filter(model=model, is_primary=True).update(is_primary=False)
@@ -688,6 +933,11 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to update this endpoint.")
+
+        _check_input(blank_error(input.url, endpoint.url, "Endpoint URL"))
+        _endpoint_checks(
+            input.url, input.timeout_seconds, input.max_retries, input.rate_limit_per_minute
+        )
 
         # Update fields
         if input.url is not None:
@@ -797,10 +1047,17 @@ class Mutation:
                     "You don't have permission to add versions to this model."
                 )
 
+        label = input.version.strip()
+        _check_input(
+            None if label else "Version cannot be blank.",
+            _duplicate_version_error(model, label),
+            range_error(input.max_tokens, "Max tokens", 1),
+        )
+
         # Create the version
         version = AIModelVersion.objects.create(
             ai_model=model,
-            version=input.version,
+            version=label,
             version_notes=input.version_notes or "",
             lifecycle_stage=input.lifecycle_stage.value if input.lifecycle_stage else "DEVELOPMENT",  # type: ignore[attr-defined]
             supports_streaming=input.supports_streaming,
@@ -855,7 +1112,12 @@ class Mutation:
 
         # Update fields
         if input.version is not None:
-            version.version = input.version
+            label = input.version.strip()
+            _check_input(
+                blank_error(label, version.version, "Version"),
+                _duplicate_version_error(model, label, exclude_id=version.id),
+            )
+            version.version = label
         if input.version_notes is not None:
             version.version_notes = input.version_notes
         if input.lifecycle_stage is not None:
@@ -863,6 +1125,7 @@ class Mutation:
         if input.supports_streaming is not None:
             version.supports_streaming = input.supports_streaming
         if input.max_tokens is not None:
+            _check_input(range_error(input.max_tokens, "Max tokens", 1))
             version.max_tokens = input.max_tokens
         if input.supported_languages is not None:
             version.supported_languages = input.supported_languages
@@ -943,6 +1206,8 @@ class Mutation:
             else:
                 raise DjangoValidationError("You don't have permission to publish this version.")
 
+        _check_version_credentials(version)
+
         from django.utils import timezone
 
         version.status = "ACTIVE"
@@ -989,6 +1254,18 @@ class Mutation:
                 raise DjangoValidationError(
                     "You don't have permission to add providers to this version."
                 )
+
+        _clean_provider_tokens(input, input.api_auth_type or "BEARER")
+        _provider_checks(input)
+        _check_input(
+            _credentials_error(
+                input.provider,
+                input.api_auth_type or "BEARER",
+                input.api_key,
+                input.api_headers,
+                input.api_auth_header_name,
+            )
+        )
 
         provider = VersionProvider.objects.create(
             version=version,
@@ -1056,6 +1333,11 @@ class Mutation:
             else:
                 raise DjangoValidationError("You don't have permission to update this provider.")
 
+        _clean_provider_tokens(
+            input,
+            input.api_auth_type if input.api_auth_type is not None else provider.api_auth_type,
+        )
+
         # Update fields
         if input.provider_model_id is not None:
             provider.provider_model_id = input.provider_model_id
@@ -1065,6 +1347,27 @@ class Mutation:
             provider.is_active = input.is_active
 
         # API Endpoint Configuration
+        _provider_checks(input)
+        # Only when credentials are edited: providers saved before #363 without a key
+        # must still take other edits (e.g. being made inactive).
+        if any(v is not None for v in (input.api_auth_type, input.api_key, input.api_headers)):
+            _check_input(
+                _credentials_error(
+                    provider.provider,
+                    (
+                        input.api_auth_type
+                        if input.api_auth_type is not None
+                        else provider.api_auth_type
+                    ),
+                    input.api_key if input.api_key is not None else provider.api_key,
+                    input.api_headers if input.api_headers is not None else provider.api_headers,
+                    (
+                        input.api_auth_header_name
+                        if input.api_auth_header_name is not None
+                        else provider.api_auth_header_name
+                    ),
+                )
+            )
         if input.api_endpoint_url is not None:
             provider.api_endpoint_url = input.api_endpoint_url
         if input.api_http_method is not None:

@@ -5,6 +5,7 @@ from django.db.models import UniqueConstraint
 from django.db.models.functions import Lower
 
 from api.utils.file_paths import _external_contributor_directory_path
+from api.utils.storage import public_storage
 
 
 class ExternalContributor(models.Model):
@@ -13,6 +14,7 @@ class ExternalContributor(models.Model):
     email = models.EmailField(unique=True)
     image = models.ImageField(
         upload_to=_external_contributor_directory_path,
+        storage=public_storage,
         max_length=300,
         blank=True,
         null=True,
@@ -34,7 +36,5 @@ class ExternalContributor(models.Model):
         db_table = "external_contributor"
         ordering = ["name"]
         constraints = [
-            UniqueConstraint(
-                Lower("email"), name="unique_external_contributor_email_lower"
-            ),
+            UniqueConstraint(Lower("email"), name="unique_external_contributor_email_lower"),
         ]

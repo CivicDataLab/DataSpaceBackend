@@ -9,9 +9,11 @@ from strawberry_django.optimizer import DjangoOptimizerExtension
 
 import api.schema.access_model_schema
 import api.schema.aimodel_schema
+import api.schema.asset_schema
 import api.schema.collaborative_schema
 import api.schema.dataset_schema
 import api.schema.dataspace_schema
+import api.schema.event_schema
 import api.schema.external_contributor_schema
 import api.schema.geography_schema
 import api.schema.metadata_schema
@@ -33,7 +35,9 @@ from api.models import Resource, Tag
 from api.types.type_dataset import TypeTag
 from api.types.type_metadata import TypeMetadata
 from api.types.type_resource import TypeResource
+from api.utils.dataset_access import viewable_datasets_q
 from api.utils.graphql_error_extension import ErrorFormatterExtension
+from api.utils.graphql_limits import graphql_limit_extensions
 from api.utils.graphql_telemetry import TelemetryExtension, trace_resolver
 from authorization.graphql import Mutation as AuthMutation
 from authorization.graphql import Query as AuthQuery
@@ -47,7 +51,9 @@ class DefaultQuery:
     @strawberry_django.field
     @trace_resolver(name="resources", attributes={"component": "default"})
     def resources(self, info: Info) -> List[TypeResource]:
-        resources = Resource.objects.all()
+        resources = Resource.objects.filter(
+            viewable_datasets_q(info.context.user, prefix="dataset__")
+        )
         return [TypeResource.from_django(resource) for resource in resources]
 
     @strawberry_django.field
@@ -79,6 +85,8 @@ Query = merge_types(
         api.schema.user_schema.Query,
         api.schema.collaborative_schema.Query,
         api.schema.publication_schema.Query,
+        api.schema.event_schema.Query,
+        api.schema.external_contributor_schema.Query,
         api.schema.platform_import_schema.Query,
         AuthQuery,
     ),
@@ -103,6 +111,10 @@ Mutation = merge_types(
         api.schema.tags_schema.Mutation,
         api.schema.collaborative_schema.Mutation,
         api.schema.publication_schema.Mutation,
+        api.schema.event_schema.Mutation,
+        api.schema.external_contributor_schema.Mutation,
+        api.schema.platform_import_schema.Mutation,
+        api.schema.asset_schema.Mutation,
         AuthMutation,
     ),
 )
@@ -124,6 +136,7 @@ schema = strawberry.Schema(
     query=Query,
     mutation=Mutation,
     extensions=[
+        *graphql_limit_extensions(),
         DjangoOptimizerExtension,
         TelemetryExtension,
         ErrorFormatterExtension,

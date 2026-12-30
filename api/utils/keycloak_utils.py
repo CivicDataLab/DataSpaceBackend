@@ -427,8 +427,11 @@ class KeycloakManager:
                     "keycloak_id": keycloak_id,
                     "username": username,
                     "email": email,
-                    "first_name": user_info.get("given_name", "") or user.first_name,
-                    "last_name": user_info.get("family_name", "") or user.last_name,
+                    # Names come from Keycloak only while ours are empty. A token
+                    # keeps the name it was issued with, so copying it on every
+                    # request undid profile edits made since (#343).
+                    "first_name": user.first_name or user_info.get("given_name", ""),
+                    "last_name": user.last_name or user_info.get("family_name", ""),
                     "is_active": True,
                     "is_staff": "admin" in roles,
                     "is_superuser": "admin" in roles,
@@ -449,7 +452,10 @@ class KeycloakManager:
                 try:
                     email_verified = user_info.get("email_verified", False)
                     if email_verified and "email" in changed:
-                        from api.services.external_contributor_service import merge_external_contributor_into_user
+                        from api.services.external_contributor_service import (
+                            merge_external_contributor_into_user,
+                        )
+
                         merge_external_contributor_into_user(user)
                 except Exception as merge_error:
                     logger.error(f"Error merging contributor into user: {merge_error}")
@@ -480,7 +486,10 @@ class KeycloakManager:
             try:
                 email_verified = user_info.get("email_verified", False)
                 if email_verified and user.email:
-                    from api.services.external_contributor_service import merge_external_contributor_into_user
+                    from api.services.external_contributor_service import (
+                        merge_external_contributor_into_user,
+                    )
+
                     merge_external_contributor_into_user(user)
             except Exception as merge_error:
                 logger.error(f"Error merging contributor into user: {merge_error}")

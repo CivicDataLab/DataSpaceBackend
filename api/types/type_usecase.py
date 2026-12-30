@@ -1,6 +1,6 @@
 # mypy: disable-error-code="valid-type"
 
-from typing import List, Optional
+from typing import List, Optional, cast
 
 import strawberry
 import strawberry_django
@@ -16,8 +16,8 @@ from api.models import (
     UseCaseOrganizationRelationship,
 )
 from api.types.base_type import BaseType
-from api.types.type_external_contributor import TypeExternalContributor
 from api.types.type_dataset import TypeDataset, TypeTag
+from api.types.type_external_contributor import TypeExternalContributor
 from api.types.type_geo import TypeGeo
 from api.types.type_organization import TypeOrganization
 from api.types.type_publication import TypePublication
@@ -31,6 +31,8 @@ from api.utils.enums import (
     PublicationStatus,
     UseCaseStatus,
 )
+from api.utils.linked_items import shown_datasets, viewer
+from api.utils.qs_utils import StatusCount
 from authorization.types import TypeUser
 
 use_case_status = strawberry.enum(UseCaseStatus)  # type: ignore
@@ -72,17 +74,20 @@ class TypeUseCase(BaseType):
         description="URL of the platform where this use case is published"
     )
 
+    @strawberry.field(description="Link part for the use case page: title words + publicId.")
+    def url_slug(self) -> str:
+        return cast(UseCase, self).url_slug
+
     @strawberry.field(description="Check if this use case is created by an individual user.")
     def is_individual_usecase(self) -> bool:
         """Check if this use case is created by an individual user."""
         return self.organization is None
 
     @strawberry.field(description="Get datasets associated with this use case.")
-    def datasets(self) -> Optional[List["TypeDataset"]]:
-        """Get datasets associated with this use case."""
+    def datasets(self, info: Info) -> Optional[List["TypeDataset"]]:
+        """Get datasets associated with this use case that the reader may see."""
         try:
-            # Return raw Django objects and let Strawberry handle conversion
-            queryset = self.datasets.all()  # type: ignore
+            queryset = shown_datasets(self.datasets, viewer(info))  # type: ignore
             if not queryset.exists():
                 return []
             return TypeDataset.from_django_list(queryset)
@@ -93,7 +98,7 @@ class TypeUseCase(BaseType):
     def dataset_count(self: "TypeUseCase", info: Info) -> int:
         """Get the count of datasets associated with this use case."""
         try:
-            return self.datasets.count()  # type: ignore
+            return shown_datasets(self.datasets, viewer(info)).count()  # type: ignore
         except Exception:
             return 0
 
@@ -108,10 +113,11 @@ class TypeUseCase(BaseType):
             return []
 
     @strawberry.field(description="Get publishers associated with this use case.")
-    def publishers(self) -> Optional[List["TypeOrganization"]]:
+    def publishers(self, info: Info) -> Optional[List["TypeOrganization"]]:
         """Get publishers associated with this use case."""
         try:
-            queryset = Organization.objects.filter(datasets__in=self.datasets.all()).distinct()  # type: ignore
+            datasets = shown_datasets(self.datasets, viewer(info))  # type: ignore
+            queryset = Organization.objects.filter(datasets__in=datasets).distinct()
             if not queryset.exists():
                 return []
             return TypeOrganization.from_django_list(queryset)
@@ -252,3 +258,17 @@ class TypeUseCase(BaseType):
             return TypeUseCaseDashboard.from_django_list(usecase_dashboards)
         except Exception:
             return []
+
+
+@strawberry.type
+class UseCaseResponse:
+    """One page of a table listing (`useCasesTable`): rows, the total after
+    filters, and per-status counts for tab labels."""
+
+    data: List[TypeUseCase]
+    total_items_count: int
+    status_counts: List[StatusCount] = strawberry.field(
+        default_factory=list,
+        description="Counts per status with the same filters applied, except any status filter, "
+        "so tab labels stay stable when switching tabs.",
+    )

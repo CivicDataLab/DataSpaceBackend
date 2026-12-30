@@ -3,14 +3,13 @@ from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union, cast
 
 import structlog
 from django.core.cache import cache
-from elasticsearch_dsl import A
-from elasticsearch_dsl import Q as ESQ
-from elasticsearch_dsl import Search
+from elasticsearch_dsl import A, Search
 from elasticsearch_dsl.query import Query as ESQuery
 from rest_framework import serializers
 from rest_framework.permissions import AllowAny
 
 from api.models import Geography, Metadata, UseCase, UseCaseMetadata
+from api.utils.search_query import nested_paths, sdg_codes, text_query
 from api.utils.telemetry_utils import trace_method, track_metrics
 from api.views.paginated_elastic_view import PaginatedElasticSearchAPIView
 from search.documents import UseCaseDocument
@@ -62,6 +61,9 @@ class UseCaseMetadataSerializer(serializers.ModelSerializer):
 class UseCaseDocumentSerializer(serializers.ModelSerializer):
     """Serializer for UseCase document."""
 
+    public_id = serializers.CharField(required=False, allow_null=True)
+    url_slug = serializers.CharField(required=False, allow_null=True)
+
     metadata = UseCaseMetadataSerializer(many=True)
     tags = serializers.ListField()
     logo = serializers.CharField()
@@ -110,6 +112,8 @@ class UseCaseDocumentSerializer(serializers.ModelSerializer):
         model = UseCase
         fields = [
             "id",
+            "public_id",
+            "url_slug",
             "title",
             "summary",
             "slug",
@@ -243,56 +247,8 @@ class SearchUseCase(PaginatedElasticSearchAPIView):
 
     @trace_method(name="generate_q_expression", attributes={"component": "search_usecase"})
     def generate_q_expression(self, query: str) -> Optional[Union[ESQuery, List[ESQuery]]]:
-        """Generate Elasticsearch Query expression."""
-        if query:
-            queries: List[ESQuery] = []
-            for field in self.searchable_fields:
-                if field.startswith("datasets."):
-                    queries.append(
-                        ESQ(
-                            "nested",
-                            path="datasets",
-                            query=ESQ(
-                                "bool",
-                                should=[
-                                    ESQ("wildcard", **{field: {"value": f"*{query}*"}}),
-                                    ESQ(
-                                        "fuzzy",
-                                        **{field: {"value": query, "fuzziness": "AUTO"}},
-                                    ),
-                                ],
-                            ),
-                        )
-                    )
-                elif (
-                    field.startswith("user.")
-                    or field.startswith("organization.")
-                    or field.startswith("contributors.")
-                    or field.startswith("organizations.")
-                ):
-                    path = field.split(".")[0]
-                    queries.append(
-                        ESQ(
-                            "nested",
-                            path=path,
-                            query=ESQ(
-                                "bool",
-                                should=[
-                                    ESQ("wildcard", **{field: {"value": f"*{query}*"}}),
-                                    ESQ(
-                                        "fuzzy",
-                                        **{field: {"value": query, "fuzziness": "AUTO"}},
-                                    ),
-                                ],
-                            ),
-                        )
-                    )
-                else:
-                    queries.append(ESQ("fuzzy", **{field: {"value": query, "fuzziness": "AUTO"}}))
-        else:
-            queries = [ESQ("match_all")]
-
-        return ESQ("bool", should=queries, minimum_should_match=1)
+        """Analysed text query over the searchable fields (api/utils/search_query.py)."""
+        return text_query(query, self.searchable_fields, nested=nested_paths(self.document_class))
 
     @trace_method(name="add_filters", attributes={"component": "search_usecase"})
     def add_filters(self, filters: Dict[str, str], search: Search) -> Search:
@@ -308,6 +264,10 @@ class SearchUseCase(PaginatedElasticSearchAPIView):
         for filter in filters:
             if filter in excluded_labels:
                 continue
+            elif filter == "sdgs":
+                sdg_values = sdg_codes(filters[filter])
+                if sdg_values:
+                    search = search.filter("terms", sdgs=sdg_values)
             elif filter in ["tags", "sectors", "geographies"]:
                 raw_filter = filter + ".raw"
                 if raw_filter in self.aggregations:

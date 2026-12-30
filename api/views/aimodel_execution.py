@@ -6,6 +6,7 @@ Handles model inference requests via ModelAPIClient and ModelHFClient.
 import logging
 from typing import Any
 
+from django.core.exceptions import ValidationError
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -23,7 +24,7 @@ def call_aimodel(request: Request, model_id: str) -> Response:
     Execute model inference via appropriate client.
 
     Args:
-        model_id: UUID of the AI model
+        model_id: ID of the AI model
 
     Request body:
         {
@@ -41,9 +42,14 @@ def call_aimodel(request: Request, model_id: str) -> Response:
             ...
         }
     """
+    # Looked up outside the try below: its ValueError handler answers 400, but an id that
+    # can't be a key (ValueError for an int key, ValidationError for a UUID key) is a 404.
     try:
         model = AIModel.objects.get(id=model_id)
+    except (AIModel.DoesNotExist, ValueError, ValidationError):
+        return Response({"error": "Model not found"}, status=status.HTTP_404_NOT_FOUND)
 
+    try:
         # Check if user has access to this model
         if not model.is_public and model.organization:
             # Check if user belongs to the organization
@@ -108,11 +114,6 @@ def call_aimodel(request: Request, model_id: str) -> Response:
 
         return Response(result, status=status.HTTP_200_OK)
 
-    except AIModel.DoesNotExist:
-        return Response(
-            {"error": "Model not found"},
-            status=status.HTTP_404_NOT_FOUND,
-        )
     except ValueError as e:
         logging.warning(f"ValueError during model execution: {e}")
         return Response(
@@ -137,7 +138,7 @@ def call_aimodel_async(request: Request, model_id: str) -> Response:
     Currently returns a task_id that can be used to check status.
 
     Args:
-        model_id: UUID of the AI model
+        model_id: ID of the AI model
 
     Request body:
         {
@@ -152,9 +153,14 @@ def call_aimodel_async(request: Request, model_id: str) -> Response:
             "model_id": str
         }
     """
+    # Looked up outside the try below: its ValueError handler answers 400, but an id that
+    # can't be a key (ValueError for an int key, ValidationError for a UUID key) is a 404.
     try:
         model = AIModel.objects.get(id=model_id)
+    except (AIModel.DoesNotExist, ValueError, ValidationError):
+        return Response({"error": "Model not found"}, status=status.HTTP_404_NOT_FOUND)
 
+    try:
         # Check access
         if not model.is_public and model.organization:
             if hasattr(request.user, "organizations"):
@@ -190,11 +196,6 @@ def call_aimodel_async(request: Request, model_id: str) -> Response:
             status=status.HTTP_202_ACCEPTED,
         )
 
-    except AIModel.DoesNotExist:
-        return Response(
-            {"error": "Model not found"},
-            status=status.HTTP_404_NOT_FOUND,
-        )
     except Exception as e:
         return Response(
             {"error": str(e)},

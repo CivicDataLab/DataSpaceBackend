@@ -6,6 +6,7 @@ from strawberry import auto, field
 
 from api.models import ExternalContributor
 from api.types.base_type import BaseType
+from api.types.file_types import StorageImageType
 
 
 @strawberry_django.filter(ExternalContributor)
@@ -26,7 +27,7 @@ class ExternalContributorOrder:
     pagination=True,
     fields=["id", "has_approved", "created_at", "updated_at"],
     filters=ExternalContributorFilter,
-    order=ExternalContributorOrder,
+    order=ExternalContributorOrder,  # type: ignore[literal-required]
 )
 class TypeExternalContributor(BaseType):
     """GraphQL type for ExternalContributor with privacy controls."""
@@ -46,7 +47,7 @@ class TypeExternalContributor(BaseType):
         return None
 
     @field
-    def image(self) -> Optional[strawberry_django.DjangoImageType]:
+    def image(self) -> Optional[StorageImageType]:
         """Return image if approved, otherwise None."""
         if self.has_approved and self.image:  # type: ignore
             return self.image  # type: ignore

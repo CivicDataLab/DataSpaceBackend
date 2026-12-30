@@ -1,6 +1,6 @@
 # mypy: disable-error-code="valid-type"
 
-from typing import List, Optional
+from typing import List, Optional, cast
 
 import strawberry
 import strawberry_django
@@ -19,8 +19,8 @@ from api.types.type_collaborative_metadata import TypeCollaborativeMetadata
 from api.types.type_collaborative_organization import (
     TypeCollaborativeOrganizationRelationship,
 )
-from api.types.type_external_contributor import TypeExternalContributor
 from api.types.type_dataset import TypeDataset, TypeTag
+from api.types.type_external_contributor import TypeExternalContributor
 from api.types.type_geo import TypeGeo
 from api.types.type_organization import TypeOrganization
 from api.types.type_publication import TypePublication
@@ -32,6 +32,8 @@ from api.utils.enums import (
     OrganizationRelationshipType,
     PublicationStatus,
 )
+from api.utils.linked_items import shown_datasets, shown_use_cases, viewer
+from api.utils.qs_utils import StatusCount
 from authorization.types import TypeUser
 
 collaborative_status = strawberry.enum(CollaborativeStatus)  # type: ignore
@@ -66,6 +68,9 @@ class TypeCollaborative(BaseType):
     """GraphQL type for Collaborative model."""
 
     user: TypeUser = strawberry.field(description="User who created this collaborative")
+    organization: Optional[TypeOrganization] = strawberry.field(
+        description="Organization associated with this collaborative"
+    )
     designation: Optional[str] = strawberry.field(
         description="Designation or title of the user for this collaborative"
     )
@@ -73,10 +78,14 @@ class TypeCollaborative(BaseType):
         description="URL of the platform where this collaborative is published"
     )
 
+    @strawberry.field(description="Link part for the collaborative page: title words + publicId.")
+    def url_slug(self) -> str:
+        return cast(Collaborative, self).url_slug
+
     @strawberry.field(description="Check if this collaborative is created by an individual user.")
     def is_individual_collaborative(self) -> bool:
         """Check if this collaborative is created by an individual user."""
-        return True
+        return self.organization is None
 
     @strawberry.field(description="Get geographies associated with this collaborative.")
     def geographies(self) -> Optional[List[TypeGeo]]:
@@ -90,11 +99,12 @@ class TypeCollaborative(BaseType):
             return []
 
     @strawberry.field(description="Get datasets associated with this collaborative.")
-    def datasets(self) -> Optional[List["TypeDataset"]]:
-        """Get datasets associated with this collaborative."""
+    def datasets(self, info: Info) -> Optional[List["TypeDataset"]]:
+        """Get datasets associated with this collaborative that the reader may see."""
         try:
-            # Return raw Django objects and let Strawberry handle conversion
-            queryset = self.datasets.all().order_by("-modified")  # type: ignore
+            queryset = shown_datasets(self.datasets, viewer(info)).order_by(  # type: ignore
+                "-modified"
+            )
             if not queryset.exists():
                 return []
             return TypeDataset.from_django_list(queryset)
@@ -114,10 +124,12 @@ class TypeCollaborative(BaseType):
             return []
 
     @strawberry.field(description="Get use cases associated with this collaborative.")
-    def use_cases(self) -> Optional[List["TypeUseCase"]]:
-        """Get use cases associated with this collaborative."""
+    def use_cases(self, info: Info) -> Optional[List["TypeUseCase"]]:
+        """Get use cases associated with this collaborative that the reader may see."""
         try:
-            queryset = self.use_cases.all().order_by("-modified")  # type: ignore
+            queryset = shown_use_cases(self.use_cases, viewer(info)).order_by(  # type: ignore
+                "-modified"
+            )
             if not queryset.exists():
                 return []
             return TypeUseCase.from_django_list(queryset)
@@ -128,7 +140,7 @@ class TypeCollaborative(BaseType):
     def dataset_count(self: "TypeCollaborative", info: Info) -> int:
         """Get the count of datasets associated with this collaborative."""
         try:
-            return self.datasets.count()  # type: ignore
+            return shown_datasets(self.datasets, viewer(info)).count()  # type: ignore
         except Exception:
             return 0
 
@@ -136,15 +148,16 @@ class TypeCollaborative(BaseType):
     def use_case_count(self: "TypeCollaborative", info: Info) -> int:
         """Get the count of use cases associated with this collaborative."""
         try:
-            return self.use_cases.count()  # type: ignore
+            return shown_use_cases(self.use_cases, viewer(info)).count()  # type: ignore
         except Exception:
             return 0
 
     @strawberry.field(description="Get publishers associated with this collaborative.")
-    def publishers(self) -> Optional[List["TypeOrganization"]]:
+    def publishers(self, info: Info) -> Optional[List["TypeOrganization"]]:
         """Get publishers associated with this collaborative."""
         try:
-            queryset = Organization.objects.filter(datasets__in=self.datasets.all()).distinct()  # type: ignore
+            datasets = shown_datasets(self.datasets, viewer(info))  # type: ignore
+            queryset = Organization.objects.filter(datasets__in=datasets).distinct()
             if not queryset.exists():
                 return []
             return TypeOrganization.from_django_list(queryset)
@@ -273,3 +286,17 @@ class TypeCollaborative(BaseType):
             return TypeOrganization.from_django_list(organizations)
         except Exception:
             return []
+
+
+@strawberry.type
+class CollaborativeResponse:
+    """One page of a table listing (`collaborativesTable`): rows, the total after
+    filters, and per-status counts for tab labels."""
+
+    data: List[TypeCollaborative]
+    total_items_count: int
+    status_counts: List[StatusCount] = strawberry.field(
+        default_factory=list,
+        description="Counts per status with the same filters applied, except any status filter, "
+        "so tab labels stay stable when switching tabs.",
+    )

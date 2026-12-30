@@ -67,7 +67,7 @@ class BaseChart:
         """Get data for the chart using SQL query."""
         try:
             query, params = self._build_sql_query()
-            return query_resource_data(self.chart_details.resource, query)
+            return query_resource_data(self.chart_details.resource, query, params)
         except Exception as e:
             logger.error(f"Error getting chart data: {str(e)}")
             return None
@@ -148,6 +148,33 @@ class BaseChart:
             )
             return None
 
+    def _resolved_aggregate_type(self, raw: Any = None) -> str:
+        """Normalize an aggregate option (the chart's own when ``raw`` is None).
+
+        The dynamic chart endpoint stores the default as ``"none"``. The enum
+        value is ``"NONE"``, and anything else was treated as an aggregate and
+        summed.
+        """
+        if raw is None:
+            raw = self.options.get("aggregate_type", AggregateType.NONE)
+        if raw is None:
+            return AggregateType.NONE
+        text = str(raw).strip().upper()
+        if text in ("", "NONE"):
+            return AggregateType.NONE
+        if text in ("AVERAGE", "AVG"):
+            return AggregateType.AVERAGE
+        if text == "COUNT":
+            return AggregateType.COUNT
+        if text == "SUM":
+            return AggregateType.SUM
+        return text
+
+    def _column_aggregate_type(self, y_col: Dict[str, Any], chart_agg_type: str) -> str:
+        """A y column's own aggregate if it names one, else the chart's."""
+        own = self._resolved_aggregate_type(y_col.get("aggregate_type") or AggregateType.NONE)
+        return own if own != AggregateType.NONE else chart_agg_type
+
     def _get_sql_function_for_aggregate_type(self, agg_type: AggregateType) -> str:
         """Convert AggregateType enum value to the corresponding SQL function name.
 
@@ -173,7 +200,7 @@ class BaseChart:
         """Process the filter value based on the operator."""
         if operator in ["contains", "not_contains"]:
             return f"%{value}%"
-        elif operator in ["in", "not_in"]:
+        elif operator in ["in", "not_in", "not in"]:
             return value.split(",") if "," in value else [value]
         return value
 
@@ -187,24 +214,32 @@ class BaseChart:
         if not field_name:
             return "", None
 
+        # Word names and the symbols the chart form sends (==, in, not in, ...).
         operator_map = {
             "equals": "=",
+            "==": "=",
             "not_equals": "!=",
+            "!=": "!=",
             "greater_than": ">",
+            ">": ">",
             "less_than": "<",
+            "<": "<",
             "greater_than_equals": ">=",
+            ">=": ">=",
             "less_than_equals": "<=",
+            "<=": "<=",
             "contains": "LIKE",
             "not_contains": "NOT LIKE",
             "in": "IN",
             "not_in": "NOT IN",
+            "not in": "NOT IN",
         }
 
         sql_operator = operator_map.get(operator)
         if not sql_operator:
             return "", None
 
-        if operator in ["in", "not_in"]:
+        if operator in ["in", "not_in", "not in"]:
             placeholders = ",".join(["%s"] * len(value))
             return f'"{field_name}" {sql_operator} ({placeholders})', value
 
@@ -233,10 +268,8 @@ class BaseChart:
             if time_field and time_field not in select_cols:
                 select_cols.append(f'"{time_field}"')
 
-        # Build query
-        query = f"SELECT {', '.join(select_cols)} FROM {{{{table}}}}"
-
-        # Add filters
+        # Collect filters before the SELECT is rebuilt below. Rebuilding used to
+        # start a new query and drop the WHERE that had already been appended.
         where_clauses = []
         for filter_dict in self.filters:
             clause, value = self._build_sql_filter(filter_dict)
@@ -247,17 +280,25 @@ class BaseChart:
                 else:
                     params.append(value)
 
-        if where_clauses:
-            query += f" WHERE {' AND '.join(where_clauses)}"
-
-        # Handle aggregation
-        agg_type = cast(
-            AggregateType, self.options.get("aggregate_type", AggregateType.NONE)
-        )
+        # Handle aggregation. A y column's own aggregate (sent per column by the
+        # dynamic chart endpoint) wins over the chart's; ignoring it drew raw
+        # rows for a per-column SUM (#388).
+        chart_agg_type = self._resolved_aggregate_type()
+        column_agg_types = [
+            self._column_aggregate_type(y_col, chart_agg_type) for y_col in y_axis_cols
+        ]
+        aggregated = [
+            agg != AggregateType.NONE
+            for y_col, agg in zip(y_axis_cols, column_agg_types)
+            if y_col.get("field")
+        ]
+        if any(aggregated) and not all(aggregated):
+            # A grouped query cannot also return plain rows for some columns.
+            raise ValueError("Either every y column or none needs an aggregate")
         group_by = []
 
         # Determine if we need to group by any columns
-        if agg_type != AggregateType.NONE:
+        if any(aggregated):
             x_col = x_axis_col.field_name
             if x_col:
                 group_by.append(f'"{x_col}"')
@@ -277,7 +318,7 @@ class BaseChart:
         ]
 
         # Add back y-axis columns with proper handling based on aggregation type
-        for y_col in y_axis_cols:
+        for y_col, agg_type in zip(y_axis_cols, column_agg_types):
             if field := y_col.get("field"):
                 field_name = field.field_name
                 if agg_type == AggregateType.NONE:
@@ -291,8 +332,10 @@ class BaseChart:
                         f'{sql_function}("{field_name}") as "{field_name}"'
                     )
 
-        # Rebuild the query with the updated select columns
+        # Rebuild the query with the updated select columns, then the filters.
         query = f"SELECT {', '.join(select_cols)} FROM {{{{table}}}}"
+        if where_clauses:
+            query += f" WHERE {' AND '.join(where_clauses)}"
 
         # Add group by
         if group_by:

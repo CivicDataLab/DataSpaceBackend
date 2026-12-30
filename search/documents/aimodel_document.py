@@ -13,7 +13,7 @@ from api.models.Sector import Sector
 from api.utils.enums import AIModelStatus
 from authorization.models import User
 from DataSpace import settings
-from search.documents.analysers import html_strip, ngram_analyser
+from search.documents.analysers import html_strip, ngram_analyser, title_subfields
 
 INDEX = Index(settings.ELASTICSEARCH_INDEX_NAMES[__name__])
 INDEX.settings(number_of_shards=1, number_of_replicas=0)
@@ -23,27 +23,26 @@ INDEX.settings(number_of_shards=1, number_of_replicas=0)
 class AIModelDocument(Document):
     """Elasticsearch document for AIModel."""
 
+    # Bump when a change alters what this index stores (fields, analysers,
+    # prepare_* values, which records are indexed): the next deploy then
+    # refills this index. See api/management/commands/refill_search_indexes.py.
+    search_version = 1
+
     # Basic fields with analyzers
+    public_id = fields.KeywordField()
+    url_slug = fields.KeywordField(attr="url_slug")
     name = fields.TextField(
         analyzer=ngram_analyser,
-        fields={
-            "raw": KeywordField(multi=False),
-        },
+        fields=title_subfields(),
     )
 
     display_name = fields.TextField(
         analyzer=ngram_analyser,
-        fields={
-            "raw": KeywordField(multi=False),
-        },
+        fields=title_subfields(),
     )
 
-    description = fields.TextField(
-        analyzer=html_strip,
-        fields={
-            "raw": fields.TextField(analyzer="keyword"),
-        },
-    )
+    # No keyword-analyzed sub-field: descriptions can exceed Lucene's 32,766-byte token limit
+    description = fields.TextField(analyzer=html_strip)
 
     version = fields.KeywordField()
     provider = fields.KeywordField()

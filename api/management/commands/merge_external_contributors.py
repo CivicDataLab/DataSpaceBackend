@@ -1,22 +1,26 @@
 """Management command to merge external contributors into registered users."""
 
-from django.core.management.base import BaseCommand
+from typing import Any
+
+from django.core.management.base import BaseCommand, CommandParser
 
 from api.models import ExternalContributor
-from api.services.external_contributor_service import merge_external_contributor_into_user
+from api.services.external_contributor_service import (
+    merge_external_contributor_into_user,
+)
 
 
 class Command(BaseCommand):
     help = "Merge external contributors into registered users by email."
 
-    def add_arguments(self, parser):
+    def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
             "--dry-run",
             action="store_true",
             help="Show what would be merged without making changes",
         )
 
-    def handle(self, *args, **options):
+    def handle(self, *args: Any, **options: Any) -> None:
         dry_run = options.get("dry_run", False)
 
         external_contributors = ExternalContributor.objects.all().order_by("id")

@@ -18,8 +18,9 @@ def handle_usecase_publication(sender: Any, instance: UseCase, **kwargs: Any) ->
     Signal handler for usecase publication state changes.
 
     This will:
-    1. Update the Elasticsearch index when status changes to/from PUBLISHED
-    2. Invalidate search cache when status changes
+    1. Update the Elasticsearch index when the usecase is, becomes, or stops
+       being PUBLISHED (an edit while it stays published still needs re-indexing)
+    2. Invalidate search cache on the same cases
     """
     try:
         # Check if this is an existing usecase (not a new one)
@@ -27,7 +28,7 @@ def handle_usecase_publication(sender: Any, instance: UseCase, **kwargs: Any) ->
             # Get the original usecase from the database
             original = UseCase.objects.get(pk=instance.pk)
 
-            # Check if status is changing to/from PUBLISHED
+            # Check if status is changing to/from PUBLISHED, or staying published
             status_changing_to_published = (
                 original.status != UseCaseStatus.PUBLISHED
                 and instance.status == UseCaseStatus.PUBLISHED
@@ -36,9 +37,15 @@ def handle_usecase_publication(sender: Any, instance: UseCase, **kwargs: Any) ->
                 original.status == UseCaseStatus.PUBLISHED
                 and instance.status != UseCaseStatus.PUBLISHED
             )
+            remains_published = (
+                original.status == UseCaseStatus.PUBLISHED
+                and instance.status == UseCaseStatus.PUBLISHED
+            )
 
-            # Only proceed if status is actually changing
-            if status_changing_to_published or status_changing_from_published:
+            # Only proceed if the usecase is, was, or remains searchable —
+            # an edit while it stays published changes what search should
+            # show (title/description in the index), not just a status flip.
+            if status_changing_to_published or status_changing_from_published or remains_published:
                 # Update Elasticsearch index
                 if status_changing_from_published:
                     # Remove from index when unpublished
@@ -53,17 +60,18 @@ def handle_usecase_publication(sender: Any, instance: UseCase, **kwargs: Any) ->
                         logger.error(
                             f"Failed to delete Elasticsearch document for usecase {instance.title}: {str(e)}"
                         )
-                elif status_changing_to_published:
-                    # Add to index when published
+                else:
+                    # Add to index when published, or refresh it while it stays published
                     try:
-                        document = UseCaseDocument()
-                        document.update(instance, refresh=True)
-                        logger.info(
-                            f"Added usecase {instance.title} to Elasticsearch index"
-                        )
+                        document = UseCaseDocument.get(id=instance.id, ignore=404)
+                        if document:
+                            document.update(instance, refresh=True)
+                        else:
+                            UseCaseDocument().update(instance, refresh=True)
+                        logger.info(f"Synced usecase {instance.title} to Elasticsearch index")
                     except Exception as e:
                         logger.error(
-                            f"Failed to add Elasticsearch document for usecase {instance.title}: {str(e)}"
+                            f"Failed to sync Elasticsearch document for usecase {instance.title}: {str(e)}"
                         )
 
                 # After the index write, never before it: see invalidate_search_cache.
