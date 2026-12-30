@@ -276,6 +276,7 @@ STORAGE_PUBLIC_BASE_URL = env("STORAGE_PUBLIC_BASE_URL", default="")
 # (emails/backends.py); without one, through its SMTP proxy, set up below.
 USESEND_API_KEY = env("USESEND_API_KEY", default="")
 USESEND_BASE_URL = env("USESEND_BASE_URL", default="https://send.civicdatalab.in")
+USESEND_TO = env("USESEND_TO", default="")  # where send_test_email goes by default
 EMAIL_BACKEND = env(
     "EMAIL_BACKEND",
     default=(

@@ -13,6 +13,7 @@ import pytest
 import requests
 from django.conf import settings as django_settings
 from django.core import mail
+from django.core.management import CommandError, call_command
 from django.db import transaction
 
 from emails.backends import UseSendBackend, UseSendError
@@ -111,6 +112,30 @@ def test_failures_never_raise(
             EmailSender().send_after_commit(check())
     logger.error.assert_called_once()
     assert mail.outbox == []
+
+
+def test_command_sends_and_reports_problems(settings: Any) -> None:
+    call_command("send_test_email", "a@example.org")
+    assert len(mail.outbox) == 1
+    assert mail.outbox[0].subject == "Test email from CivicDataSpace"
+    assert "This is a test email" in mail.outbox[0].body
+    assert "This is a test email" in html_of(mail.outbox[0])
+
+    with patch(SEND, side_effect=ConnectionRefusedError("refused")):
+        with pytest.raises(CommandError, match="Could not send"):
+            call_command("send_test_email", "a@example.org")
+
+    settings.USESEND_TO = "default@example.org"
+    call_command("send_test_email")
+    assert mail.outbox[-1].to == ["default@example.org"]
+
+    settings.USESEND_TO = ""
+    with pytest.raises(CommandError, match="USESEND_TO"):
+        call_command("send_test_email")
+
+    settings.EMAIL_ALLOWED_RECIPIENTS = ["team@example.org"]
+    with pytest.raises(CommandError, match="EMAIL_ALLOWED_RECIPIENTS"):
+        call_command("send_test_email", "a@example.org")
 
 
 class FakeUseSend:
