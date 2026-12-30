@@ -93,6 +93,8 @@ Python client, `dataspace_sdk`, published to PyPI.
   - `permissions.py`: both the DRF permission classes and the Strawberry `*GraphQL` ones
   - `schema/`: user/membership GraphQL schema; `schema/permissions.py` holds `HasOrganizationAdminRole`
   - `graphql_permissions.py`: legacy duplicate of the GraphQL classes; don't add new uses
+- `emails/`: composes and sends email (templates in `templates/emails/`); no models, useSend queues and
+  stores every email. Read `docs/email_guidelines.md` before adding or rewording one
 - `search/documents/`: Elasticsearch document definitions and analysers
 - `dataspace_sdk/`: standalone Python SDK (`client.py`, `resources/<domain>.py`; own version in `pyproject.toml`; depends only on `requests`)
 - `tests/`: pytest suite (`test_*.py`, `tests/schema/`, `tests/journeys/`). `test_auth.py`, `test_base.py`, `test_client.py`, `test_datasets.py`, `test_aimodels.py`, `test_usecases.py` and `test_exceptions.py` test the SDK.
