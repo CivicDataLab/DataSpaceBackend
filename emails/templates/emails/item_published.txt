@@ -1,0 +1,8 @@
+{% autoescape off %}The {{ item_type }} "{{ item_title }}" is now published, and anyone can read it.
+
+Open {{ item_type }}: {{ item_url }}
+
+--
+You're getting this because you're a contributor to this {{ item_type }}.
+Questions? Write to info@civicdatalab.in
+Unsubscribe from updates: {{ unsubscribe_url }}{% endautoescape %}

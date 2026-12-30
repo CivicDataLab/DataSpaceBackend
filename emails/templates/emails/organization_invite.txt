@@ -1,0 +1,10 @@
+{% autoescape off %}{{ actor_name }} invited you to join {{ organization_name }} on CivicDataSpace, a platform for sharing public-interest data.
+Your role will be {{ role_name }}. You'll be asked to sign in, or to create an account if you don't have one.
+
+Accept invite: {{ invite_url }}
+
+This invite expires on {{ expires_on|date:"j F Y" }}. If you weren't expecting it, you can ignore this email.
+
+--
+You're getting this because {{ actor_name }} entered this address to invite you.
+Questions? Write to info@civicdatalab.in{% endautoescape %}

@@ -1,0 +1,8 @@
+{% autoescape off %}{{ actor_name }} changed your role in {{ organization_name }} from {{ old_role_name }} to {{ new_role_name }}.
+What you can see and edit there may have changed.
+
+Open organization: {{ organization_url }}
+
+--
+You're getting this because you're a member of {{ organization_name }}.
+Questions? Write to info@civicdatalab.in{% endautoescape %}
