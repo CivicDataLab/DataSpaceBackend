@@ -137,6 +137,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "authorization.apps.AuthorizationConfig",
     "api.apps.ApiConfig",
+    "emails.apps.EmailsConfig",
     "strawberry_django",
     "rest_framework",
     "rest_framework_simplejwt",
@@ -282,6 +283,8 @@ EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@mail.civicdataspace.in")
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
+# Optional limit on who this server may email; empty (the default) means everyone.
+EMAIL_ALLOWED_RECIPIENTS = env.list("EMAIL_ALLOWED_RECIPIENTS", default=[])
 
 _S3_OPTIONS = {
     "bucket_name": STORAGE_BUCKET,

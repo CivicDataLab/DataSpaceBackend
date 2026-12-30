@@ -1,0 +1,7 @@
+{% autoescape off %}This is a test email. If you can read it, sending works. You don't need to do anything.
+
+Open CivicDataSpace: {{ site_url }}
+
+--
+You're getting this because someone on the CivicDataSpace team sent a test to this address.
+Questions? Write to info@civicdatalab.in{% endautoescape %}
