@@ -21,6 +21,7 @@ from api.models import (
     CollaborativeMetadata,
     CollaborativeOrganizationRelationship,
     Dataset,
+    ExternalContributor,
     Geography,
     Metadata,
     Organization,
@@ -116,12 +117,14 @@ class CollaborativeInputPartial:
     title: Optional[str] = None
     slug: Optional[str] = None
     summary: Optional[str] = None
+    designation: Optional[str] = None
     platform_url: Optional[str] = None
     tags: Optional[List[str]] = None
     sectors: Optional[List[uuid.UUID]] = None
     sdgs: Optional[List[uuid.UUID]] = None
     started_on: Optional[datetime.date] = None
     completed_on: Optional[datetime.date] = None
+    external_contributor_ids: Optional[List[int]] = None
 
 
 # Fields a table client may filter or sort on. Explicit allowlists are what
@@ -546,6 +549,8 @@ class Mutation:
                     f"Summary cannot exceed {max_summary_length} characters."
                 )
             collaborative.summary = summary
+        if data.designation is not None:
+            collaborative.designation = data.designation.strip()
         if data.platform_url is not None:
             collaborative.platform_url = data.platform_url.strip()
         if data.started_on is not None:
@@ -561,6 +566,10 @@ class Mutation:
             collaborative.logo = data.logo
         if data.cover_image is not strawberry.UNSET:
             collaborative.cover_image = data.cover_image
+        if data.external_contributor_ids is not None:
+            collaborative.external_contributors.set(
+                ExternalContributor.objects.filter(id__in=data.external_contributor_ids)
+            )
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
 

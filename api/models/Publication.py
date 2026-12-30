@@ -55,6 +55,9 @@ class Publication(models.Model):
     contributors = models.ManyToManyField(
         "authorization.User", blank=True, related_name="contributed_publications"
     )
+    external_contributors = models.ManyToManyField(
+        "api.ExternalContributor", blank=True, related_name="publications"
+    )
     publication_date = models.DateField(null=True, blank=True)
     license = models.CharField(
         max_length=50,

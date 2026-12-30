@@ -105,6 +105,8 @@ class Collaborative(models.Model):
     organization = models.ForeignKey(
         "api.Organization", on_delete=models.CASCADE, null=True, blank=True
     )
+    # The creator's title, shown next to their name on this collaborative.
+    designation = models.CharField(max_length=200, blank=True, null=True)
     status = models.CharField(
         max_length=50,
         default=CollaborativeStatus.DRAFT,
@@ -119,6 +121,9 @@ class Collaborative(models.Model):
     geographies = models.ManyToManyField("api.Geography", blank=True, related_name="collaboratives")
     contributors = models.ManyToManyField(
         "authorization.User", blank=True, related_name="contributed_collaboratives"
+    )
+    external_contributors = models.ManyToManyField(
+        "api.ExternalContributor", blank=True, related_name="collaboratives"
     )
     # Organizations can be added as supporters or partners through the intermediate model
     organizations = models.ManyToManyField(

@@ -71,6 +71,16 @@ def _user_profile_image_directory_path(user: Any, filename: str) -> str:
     return f"{ASSETS_FOLDER}/users/profile_{unique_id}{extension.lower()}"
 
 
+def _external_contributor_directory_path(external_contributor: Any, filename: str) -> str:
+    """Path for an external contributor's profile image.
+
+    An unapproved contributor is hidden but the storage is public, so the id is a
+    full UUID and nothing in the name identifies the person.
+    """
+    _, extension = os.path.splitext(filename)
+    return f"{ASSETS_FOLDER}/external_contributors/profile_{uuid.uuid4().hex}{extension.lower()}"
+
+
 def _publication_block_directory_path(block: Any, filename: str) -> str:
     """Path for a publication content-block file.
 

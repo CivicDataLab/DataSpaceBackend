@@ -110,6 +110,7 @@ class UpdatePublicationInput:
     sector_ids: Optional[List[uuid.UUID]] = strawberry.UNSET
     geography_ids: Optional[List[int]] = strawberry.UNSET
     external_source_link: Optional[str] = strawberry.UNSET
+    external_contributor_ids: Optional[List[int]] = strawberry.UNSET
 
 
 # Fields a table client may filter or sort on. Explicit allowlists are what
@@ -518,6 +519,8 @@ def _update_kwargs(input: UpdatePublicationInput) -> dict:
         kwargs["external_source_link"] = input.external_source_link
     if input.contributor_ids is not strawberry.UNSET:
         kwargs["contributor_ids"] = input.contributor_ids
+    if input.external_contributor_ids is not strawberry.UNSET:
+        kwargs["external_contributor_ids"] = input.external_contributor_ids
     return kwargs
 
 

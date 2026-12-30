@@ -18,7 +18,7 @@ from django.core.validators import URLValidator
 from django.db import transaction
 from django.db.models import QuerySet
 
-from api.models import Geography, Publication, ResourceType, Sector
+from api.models import ExternalContributor, Geography, Publication, ResourceType, Sector
 from api.utils.enums import DatasetLicense, PublicationStatus
 from api.utils.input_checks import too_long_error
 from api.utils.organization_access import can_list_organization
@@ -212,6 +212,7 @@ def apply_publication_update(
     geography_ids: Any = _UNSET,
     external_source_link: Any = _UNSET,
     contributor_ids: Any = _UNSET,
+    external_contributor_ids: Any = _UNSET,
 ) -> Publication:
     """Apply a partial metadata update. Omitted fields are left untouched.
 
@@ -308,6 +309,10 @@ def apply_publication_update(
             )
         if contributors is not None:
             publication.contributors.set(contributors)
+        if external_contributor_ids is not _UNSET:
+            publication.external_contributors.set(
+                ExternalContributor.objects.filter(id__in=external_contributor_ids or [])
+            )
     return publication
 
 

@@ -13,6 +13,7 @@ from api.models.DatasetMetadata import DatasetMetadata
 from api.models.DatasetSource import DatasetSource
 from api.models.DataSpace import DataSpace
 from api.models.Event import Event
+from api.models.ExternalContributor import ExternalContributor
 from api.models.Geography import Geography
 from api.models.Metadata import Metadata
 from api.models.Organization import Organization

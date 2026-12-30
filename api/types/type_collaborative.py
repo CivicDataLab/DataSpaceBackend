@@ -20,6 +20,7 @@ from api.types.type_collaborative_organization import (
     TypeCollaborativeOrganizationRelationship,
 )
 from api.types.type_dataset import TypeDataset, TypeTag
+from api.types.type_external_contributor import TypeExternalContributor
 from api.types.type_geo import TypeGeo
 from api.types.type_organization import TypeOrganization
 from api.types.type_publication import TypePublication
@@ -69,6 +70,9 @@ class TypeCollaborative(BaseType):
     user: TypeUser = strawberry.field(description="User who created this collaborative")
     organization: Optional[TypeOrganization] = strawberry.field(
         description="Organization associated with this collaborative"
+    )
+    designation: Optional[str] = strawberry.field(
+        description="Designation or title of the user for this collaborative"
     )
     platform_url: Optional[str] = strawberry.field(
         description="URL of the platform where this collaborative is published"
@@ -212,6 +216,17 @@ class TypeCollaborative(BaseType):
             if not queryset.exists():
                 return []
             return TypeUser.from_django_list(queryset)
+        except Exception:
+            return []
+
+    @strawberry.field(description="Get external contributors associated with this collaborative.")
+    def external_contributors(self) -> Optional[List["TypeExternalContributor"]]:
+        """Get external contributors associated with this collaborative."""
+        try:
+            queryset = self.external_contributors.all()  # type: ignore
+            if not queryset.exists():
+                return []
+            return TypeExternalContributor.from_django_list(queryset)
         except Exception:
             return []
 

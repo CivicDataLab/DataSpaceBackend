@@ -16,6 +16,7 @@ from api.models import (
     UseCase,
 )
 from api.types.base_type import BaseType
+from api.types.type_external_contributor import TypeExternalContributor
 from api.types.type_geo import TypeGeo
 from api.types.type_organization import TypeOrganization
 from api.types.type_sector import TypeSector
@@ -172,6 +173,12 @@ class TypePublication(BaseType):
     @strawberry.field(description="Link part for the publication page: title words + publicId.")
     def url_slug(self) -> str:
         return cast(Publication, self).url_slug
+
+    @strawberry.field(description="People without an account credited on this publication.")
+    def external_contributors(self, info: Info) -> List[TypeExternalContributor]:
+        """External contributors; unapproved ones are masked by their type."""
+        instance = cast(Publication, self)
+        return TypeExternalContributor.from_django_list(instance.external_contributors.all())
 
     @strawberry.field(description="Users credited on this publication.")
     def contributors(self, info: Info) -> List[TypeUser]:
