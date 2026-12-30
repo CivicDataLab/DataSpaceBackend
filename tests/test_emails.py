@@ -3,7 +3,10 @@
 Django's test runner swaps in an in-memory mail backend, so nothing is sent.
 """
 
+import copy
+import dataclasses
 import json
+from datetime import date
 from pathlib import Path
 from smtplib import SMTPRecipientsRefused
 from typing import Any, List
@@ -15,9 +18,18 @@ from django.conf import settings as django_settings
 from django.core import mail
 from django.core.management import CommandError, call_command
 from django.db import transaction
+from django.utils.html import escape
 
 from emails.backends import UseSendBackend, UseSendError
-from emails.messages import CheckEmail
+from emails.base import BaseEmail, Category
+from emails.messages import (
+    CheckEmail,
+    ContributorAddedEmail,
+    ItemPublishedEmail,
+    OrganizationAddedEmail,
+    OrganizationInviteEmail,
+    OrganizationRoleChangedEmail,
+)
 from emails.service import EmailSender
 
 TEMPLATES = Path(django_settings.BASE_DIR) / "emails/templates/emails"
@@ -48,6 +60,97 @@ def test_message_has_text_html_and_sender(settings: Any) -> None:
     assert 'href="https://site.example"' in html_of(email)
 
 
+TO = "a@example.org"
+LINK = "https://site.example/x?a=1&b=2"
+ACTOR = "Asha <Rao>"
+ORGANIZATION = "R&D Lab"
+TITLE = "Floods & <b>relief</b>"
+# One per email class; a class or template without one fails the test below.
+SAMPLES: List[BaseEmail] = [
+    CheckEmail(to=TO),
+    OrganizationAddedEmail(
+        to=TO,
+        actor_name=ACTOR,
+        organization_name=ORGANIZATION,
+        role_name="editor",
+        organization_url=LINK,
+    ),
+    OrganizationRoleChangedEmail(
+        to=TO,
+        actor_name=ACTOR,
+        organization_name=ORGANIZATION,
+        old_role_name="viewer",
+        new_role_name="editor",
+        organization_url=LINK,
+    ),
+    OrganizationInviteEmail(
+        to=TO,
+        actor_name=ACTOR,
+        organization_name=ORGANIZATION,
+        role_name="editor",
+        invite_url=LINK,
+        expires_on=date(2027, 1, 6),
+    ),
+    ContributorAddedEmail(
+        to=TO, actor_name=ACTOR, item_type="use case", item_title=TITLE, item_url=LINK
+    ),
+    ItemPublishedEmail(
+        to=TO,
+        item_type="use case",
+        item_title=TITLE,
+        item_url=LINK,
+        unsubscribe_url=LINK + "&unsubscribe",
+    ),
+]
+
+
+@pytest.mark.parametrize("sample", SAMPLES, ids=lambda email: email.template)
+def test_only_update_emails_carry_an_unsubscribe_link(sample: BaseEmail) -> None:
+    names = {field.name for field in dataclasses.fields(sample)}
+    assert ("unsubscribe_url" in names) == (sample.category is Category.UPDATE)
+
+
+def test_every_template_has_an_email_class() -> None:
+    assert {email.template for email in SAMPLES} == {path.stem for path in TEMPLATES.glob("*.html")}
+
+
+@pytest.mark.parametrize("sample", SAMPLES, ids=lambda email: email.template)
+def test_every_email_renders_all_its_values(sample: BaseEmail, settings: Any) -> None:
+    config = copy.deepcopy(settings.TEMPLATES)
+    config[0]["OPTIONS"]["string_if_invalid"] = "MISSING"
+    settings.TEMPLATES = config
+
+    email = sample.build()
+
+    html = html_of(email)
+    assert "MISSING" not in html and "MISSING" not in email.body
+    # User text is escaped in HTML, and left as typed in the text version.
+    assert "<Rao>" not in html and "<b>relief" not in html
+    assert "&amp;" not in email.body
+    for field in dataclasses.fields(sample):
+        value = getattr(sample, field.name)
+        if field.name != "to" and isinstance(value, str):
+            assert value in email.body
+            assert escape(value) in html
+    # Each email says why it came, in both versions.
+    assert "You're getting this because" in html and "You're getting this because" in email.body
+
+
+def test_contributor_email_for_a_draft_has_no_link() -> None:
+    email = ContributorAddedEmail(
+        to=TO, actor_name=ACTOR, item_type="use case", item_title=TITLE
+    ).build()
+    for version in (html_of(email), email.body):
+        assert "still a draft" in version
+        assert "Open use case" not in version
+
+
+def test_newsletter_keeps_the_unsubscribe_tag_usesend_fills_in() -> None:
+    html = (Path(django_settings.BASE_DIR) / "emails/campaigns/newsletter.html").read_text()
+    assert html.startswith("<!DOCTYPE html>")
+    assert 'href="{{usesend_unsubscribe_url}}"' in html
+
+
 @pytest.mark.parametrize("html_file", sorted(TEMPLATES.glob("*.html")), ids=lambda path: path.stem)
 def test_every_template_is_a_complete_file_with_a_text_version(html_file: Path) -> None:
     html = html_file.read_text()
@@ -60,6 +163,15 @@ def test_every_template_is_a_complete_file_with_a_text_version(html_file: Path) 
         assert "{% extends" not in source and "{% include" not in source
     # Otherwise names and titles arrive as "R&amp;D" in the text version.
     assert text.startswith("{% autoescape off %}")
+
+
+def test_line_breaks_cannot_reach_the_subject() -> None:
+    email = ContributorAddedEmail(
+        to=TO, actor_name="Asha", item_type="use case", item_title="Title\r\nBcc: x@example.org"
+    ).build()
+
+    assert email.subject == "Asha added you as a contributor to Title Bcc: x@example.org"
+    email.message()  # raises BadHeaderError on a line break
 
 
 def test_sends_only_after_commit(django_capture_on_commit_callbacks: Any, db: Any) -> None:

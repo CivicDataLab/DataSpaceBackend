@@ -1,0 +1,7 @@
+{% autoescape off %}{{ actor_name }} added you as a contributor to the {{ item_type }} "{{ item_title }}".
+
+{% if item_url %}Open {{ item_type }}: {{ item_url }}{% else %}It's still a draft, so you may not be able to open it yet.{% endif %}
+
+--
+You're getting this because {{ actor_name }} added you as a contributor.
+Questions? Write to info@civicdatalab.in{% endautoescape %}

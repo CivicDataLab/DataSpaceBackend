@@ -1,0 +1,11 @@
+{% autoescape off %}{{ actor_name }} added you to {{ organization_name }}.
+Your role is {{ role_name }}. You can now find the organization's datasets, use cases and other work in your dashboard. What you can change there depends on your role.
+
+Open organization: {{ organization_url }}
+
+Need help, or weren't expecting this?
+Write to info@civicdatalab.in and we'll sort it out.
+
+--
+You're getting this because {{ actor_name }} added you to {{ organization_name }}.
+Sent by CivicDataSpace{% endautoescape %}
