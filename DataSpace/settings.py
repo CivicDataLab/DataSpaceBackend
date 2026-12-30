@@ -272,7 +272,19 @@ STORAGE_REGION = env("STORAGE_REGION")
 STORAGE_ENV = env("STORAGE_ENV")
 STORAGE_PUBLIC_BASE_URL = env("STORAGE_PUBLIC_BASE_URL", default="")
 
-# Outbound email through the useSend SMTP proxy (STARTTLS on 587). The username
+# Outbound email through useSend. With an API key, emails go to its web API
+# (emails/backends.py); without one, through its SMTP proxy, set up below.
+USESEND_API_KEY = env("USESEND_API_KEY", default="")
+USESEND_BASE_URL = env("USESEND_BASE_URL", default="https://send.civicdatalab.in")
+EMAIL_BACKEND = env(
+    "EMAIL_BACKEND",
+    default=(
+        "emails.backends.UseSendBackend"
+        if USESEND_API_KEY
+        else "django.core.mail.backends.smtp.EmailBackend"
+    ),
+)
+# The useSend SMTP proxy (STARTTLS on 587). The username
 # is "usesend" and the password is a per-sender useSend API key. With no
 # EMAIL_HOST, Django falls back to localhost:25 and sending fails loudly.
 EMAIL_HOST = env("EMAIL_HOST", default="localhost")
@@ -281,7 +293,10 @@ EMAIL_USE_TLS = env.bool("EMAIL_USE_TLS", default=True)
 EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=10)
-DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@mail.civicdataspace.in")
+DEFAULT_FROM_EMAIL = env(
+    "DEFAULT_FROM_EMAIL",
+    default=env("USESEND_FROM", default="no-reply@mail.civicdataspace.in"),
+)
 SERVER_EMAIL = DEFAULT_FROM_EMAIL
 # Optional limit on who this server may email; empty (the default) means everyone.
 EMAIL_ALLOWED_RECIPIENTS = env.list("EMAIL_ALLOWED_RECIPIENTS", default=[])

@@ -1,7 +1,7 @@
 """Hand emails to useSend.
 
 useSend owns the queue, delivery and history, so this only passes messages on
-through Django's mail backend (EMAIL_BACKEND). There is no queue or retry here: if useSend cannot be reached, the
+through Django's mail backend (EMAIL_BACKEND, see emails/backends.py). There is no queue or retry here: if useSend cannot be reached, the
 email is lost and the failure is logged.
 """
 

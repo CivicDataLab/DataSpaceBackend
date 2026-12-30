@@ -3,16 +3,19 @@
 Django's test runner swaps in an in-memory mail backend, so nothing is sent.
 """
 
+import json
 from pathlib import Path
 from smtplib import SMTPRecipientsRefused
-from typing import Any
+from typing import Any, List
 from unittest.mock import patch
 
 import pytest
+import requests
 from django.conf import settings as django_settings
 from django.core import mail
 from django.db import transaction
 
+from emails.backends import UseSendBackend, UseSendError
 from emails.messages import CheckEmail
 from emails.service import EmailSender
 
@@ -108,3 +111,83 @@ def test_failures_never_raise(
             EmailSender().send_after_commit(check())
     logger.error.assert_called_once()
     assert mail.outbox == []
+
+
+class FakeUseSend:
+    """Stands in for useSend's API: records requests, answers with ``status``."""
+
+    def __init__(self, status: int = 200, body: Any = None) -> None:
+        self.status, self.body = status, body
+        self.calls: List[Any] = []
+
+    def __call__(self, session: requests.Session, url: str, **kwargs: Any) -> requests.Response:
+        self.calls.append((url, session.headers.get("Authorization"), kwargs))
+        response = requests.Response()
+        response.status_code, response.reason = self.status, "Reason"
+        response._content = json.dumps(self.body or {}).encode()
+        return response
+
+
+@pytest.fixture
+def usesend(settings: Any, monkeypatch: Any) -> FakeUseSend:
+    settings.USESEND_API_KEY = "us_test"
+    settings.USESEND_BASE_URL = "https://send.example/"
+    fake = FakeUseSend()
+    monkeypatch.setattr(requests.Session, "post", lambda self, url, **kw: fake(self, url, **kw))
+    return fake
+
+
+def test_backend_posts_the_whole_message(usesend: FakeUseSend, settings: Any) -> None:
+    message = check().build()
+    message.reply_to = ["help@example.org"]
+    message.extra_headers = {"List-Unsubscribe": "<https://site.example/u>"}
+
+    assert UseSendBackend().send_messages([message, message]) == 2
+
+    url, authorization, kwargs = usesend.calls[0]
+    assert len(usesend.calls) == 2
+    assert url == "https://send.example/api/v1/emails"
+    assert authorization == "Bearer us_test"
+    assert kwargs["timeout"] == settings.EMAIL_TIMEOUT
+    assert kwargs["allow_redirects"] is False
+    assert kwargs["json"] == {
+        "from": settings.DEFAULT_FROM_EMAIL,
+        "to": ["a@example.org"],
+        "subject": "Test email from CivicDataSpace",
+        "text": message.body,
+        "html": html_of(message),
+        "replyTo": ["help@example.org"],
+        "headers": {"List-Unsubscribe": "<https://site.example/u>"},
+    }
+
+
+@pytest.mark.parametrize("status", [302, 401, 500])
+def test_backend_reports_a_refusal(usesend: FakeUseSend, status: int) -> None:
+    usesend.status, usesend.body = status, {"error": {"code": "X", "message": "Not verified"}}
+
+    with pytest.raises(UseSendError, match=f"{status}: Not verified"):
+        UseSendBackend().send_messages([check().build()])
+    assert UseSendBackend(fail_silently=True).send_messages([check().build()]) == 0
+
+
+def test_backend_refuses_attachments_instead_of_dropping_them(usesend: FakeUseSend) -> None:
+    message = check().build()
+    message.attach("a.txt", "text")
+
+    with pytest.raises(ValueError, match="Attachments"):
+        UseSendBackend().send_messages([message])
+    assert usesend.calls == []
+
+
+def test_refusals_are_logged_without_their_details(
+    usesend: FakeUseSend, settings: Any, django_capture_on_commit_callbacks: Any, db: Any
+) -> None:
+    settings.EMAIL_BACKEND = "emails.backends.UseSendBackend"
+    usesend.status, usesend.body = 403, {"error": {"message": "a@example.org is blocked"}}
+
+    with patch("emails.service.logger") as logger:
+        with django_capture_on_commit_callbacks(execute=True):
+            EmailSender().send_after_commit(check())
+
+    assert logger.error.call_args.kwargs["code"] == 403
+    assert "a@example.org" not in str(logger.mock_calls)
