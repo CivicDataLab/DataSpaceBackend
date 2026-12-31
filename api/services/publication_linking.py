@@ -1,7 +1,8 @@
 """
 publication_linking
 ────────────────────
-Helpers for pulling published Resources into Use Cases and Collaboratives.
+Helpers for pulling published Resources into Use Cases and Collaboratives, and
+published Events into Collaboratives.
 
 Resources are the first non-Dataset entity that can be linked, and only a
 PUBLISHED resource may be linked — like a public library. These guard the link
@@ -12,8 +13,8 @@ render.
 
 from typing import Any, List
 
-from api.models import Publication
-from api.utils.enums import PublicationStatus
+from api.models import Event, Publication
+from api.utils.enums import EventStatus, PublicationStatus
 
 
 def get_linkable_publication(publication_id: Any) -> Publication:
@@ -29,6 +30,17 @@ def get_linkable_publication(publication_id: Any) -> Publication:
     if publication.status != PublicationStatus.PUBLISHED.value:
         raise ValueError("Only a published resource can be linked.")
     return publication
+
+
+def get_linkable_event(event_id: Any) -> Event:
+    """Load an event that is allowed to be linked, or raise (published only)."""
+    try:
+        event = Event.objects.get(id=event_id)
+    except Event.DoesNotExist:
+        raise ValueError(f"Event {event_id} does not exist.")
+    if event.status != EventStatus.PUBLISHED.value:
+        raise ValueError("Only a published event can be linked.")
+    return event
 
 
 def published_publications(publication_ids: List[Any]) -> List[Publication]:
