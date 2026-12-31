@@ -112,6 +112,7 @@ class Collaborative(models.Model):
     )
     datasets = models.ManyToManyField("api.Dataset", blank=True)
     publications = models.ManyToManyField("api.Publication", blank=True)
+    events = models.ManyToManyField("api.Event", blank=True)
     use_cases = models.ManyToManyField("api.UseCase", blank=True)
     tags = models.ManyToManyField("api.Tag", blank=True)
     sectors = models.ManyToManyField("api.Sector", blank=True, related_name="collaboratives")
