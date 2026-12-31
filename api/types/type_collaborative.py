@@ -20,6 +20,7 @@ from api.types.type_collaborative_organization import (
     TypeCollaborativeOrganizationRelationship,
 )
 from api.types.type_dataset import TypeDataset, TypeTag
+from api.types.type_event import TypeEvent
 from api.types.type_geo import TypeGeo
 from api.types.type_organization import TypeOrganization
 from api.types.type_publication import TypePublication
@@ -28,6 +29,7 @@ from api.types.type_sector import TypeSector
 from api.types.type_usecase import TypeUseCase
 from api.utils.enums import (
     CollaborativeStatus,
+    EventStatus,
     OrganizationRelationshipType,
     PublicationStatus,
 )
@@ -116,6 +118,17 @@ class TypeCollaborative(BaseType):
                 status=PublicationStatus.PUBLISHED
             ).order_by("-modified")
             return TypePublication.from_django_list(queryset)
+        except Exception:
+            return []
+
+    @strawberry.field(description="Get published events linked to this collaborative.")
+    def events(self) -> Optional[List["TypeEvent"]]:
+        """Get published events linked to this collaborative (drafts hidden)."""
+        try:
+            queryset = self.events.filter(status=EventStatus.PUBLISHED).order_by(  # type: ignore
+                "-modified"
+            )
+            return TypeEvent.from_django_list(queryset)
         except Exception:
             return []
 
