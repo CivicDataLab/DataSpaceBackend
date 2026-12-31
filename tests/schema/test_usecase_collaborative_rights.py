@@ -21,6 +21,7 @@ like a missing id.
 import re
 import types
 from datetime import date
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
@@ -28,6 +29,7 @@ from django.contrib.auth.models import AnonymousUser
 from api.models import (
     Collaborative,
     Dataset,
+    Event,
     Organization,
     Publication,
     ResourceType,
@@ -35,7 +37,12 @@ from api.models import (
     UseCaseDashboard,
 )
 from api.schema.schema import schema
-from api.utils.enums import CollaborativeStatus, PublicationStatus, UseCaseStatus
+from api.utils.enums import (
+    CollaborativeStatus,
+    EventStatus,
+    PublicationStatus,
+    UseCaseStatus,
+)
 from authorization.models import OrganizationMembership, Role, User
 
 
@@ -84,12 +91,18 @@ def w(db):
         user=creator,
         status=PublicationStatus.PUBLISHED,
     )
+    # Saving a published event builds its search document, which asks Luma for the cover
+    with patch("search.documents.event_document.fetch_luma_cover", return_value=None):
+        event = Event.objects.create(
+            name="ev", organization=org, user=creator, status=EventStatus.PUBLISHED
+        )
     return types.SimpleNamespace(
         org=org,
         other=other,
         u=u,
         dataset=Dataset.objects.create(title="ds", organization=org, user=creator),
         publication=publication,
+        event=event,
         usecase=UseCase.objects.create(
             title="uc", user=creator, organization=org, status=UseCaseStatus.DRAFT
         ),
@@ -111,6 +124,7 @@ VAR_TYPES = {
     "uc": "String!",
     "ds": "UUID!",
     "pub": "UUID!",
+    "ev": "UUID!",
     "userId": "ID!",
     "orgId": "ID!",
 }
@@ -161,6 +175,8 @@ COLLABORATIVE_MUTATIONS = [
     ("addPublicationToCollaborative", "collaborativeId: $id, publicationId: $pub", UNION),
     ("removePublicationFromCollaborative", "collaborativeId: $id, publicationId: $pub", UNION),
     ("updateCollaborativePublications", "collaborativeId: $id, publicationIds: [$pub]", UNION),
+    ("addEventToCollaborative", "collaborativeId: $id, eventId: $ev", UNION),
+    ("removeEventFromCollaborative", "collaborativeId: $id, eventId: $ev", UNION),
     ("publishCollaborative", "collaborativeId: $id", UNION),
     ("unpublishCollaborative", "collaborativeId: $id", UNION),
     ("addContributorToCollaborative", "collaborativeId: $id, userId: $userId", UNION),
@@ -209,6 +225,7 @@ def mutate(w, user, name, args, selection, item):
         "uc": str(w.usecase.id),
         "ds": str(w.dataset.id),
         "pub": str(w.publication.id),
+        "ev": str(w.event.id),
         "userId": str(w.u["viewer"].id),
         "orgId": str(w.other.id),
     }
