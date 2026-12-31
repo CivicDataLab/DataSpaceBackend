@@ -23,7 +23,7 @@ A **Publication** is a new top-level entity, peer to Datasets and AI Models: a c
 | Block-file download | REST `GET /api/publications/blocks/<block_id>/download/` |
 | Search | REST `GET /api/search/publication/` + unified `GET /api/search/unified/` |
 | Index sync | model signals (`publication_signals.py`) + `search_index --rebuild/--populate` |
-| UC/Collab linking | GraphQL link trios in `usecase_schema.py` / `collaborative_schema.py` |
+| UC/Collab linking | GraphQL link trios in `usecase_schema.py` / `collaborative_schema.py`; the same guards serve event links, see `collaborative_architecture.md` |
 | SDK | `dataspace_sdk/resources/publications.py` |
 | Resource Type lookup | Django admin + `seed_resource_types` command |
 
@@ -64,7 +64,7 @@ Permissions (Tier-2, `authorization/permissions.py`): `CreatePublicationPermissi
 
 ### Indexing & performance
 `Publication.Meta.indexes`: `(organization, -modified)`, `(user, -modified)`, `(status)` — matching the dashboard/listing query shapes. `slug` unique (detail lookup), org/user/resource_type FKs auto-indexed. No standalone org/user/resource_type indexes (composites/FK cover them). Sector/geography filters are ES-backed → no PG indexes. Pagination is server-enforced (default 20, max 100). `PublicationBlock.Meta.indexes`: `(publication, position)`.
-**Migrations:** none committed — this repo auto-generates migrations at deploy (`docker-entrypoint.sh` runs `makemigrations --noinput` then `migrate`); the committed `0001_initial` is a stale stub and `authorization` has no migrations dir. All additions are additive (new tables + new nullable columns + additive M2M join tables), safe on large tables. See project-memory (2026-07-18).
+**Migrations:** committed in `api/migrations/` (this feature starts at `0047`); a deploy only runs `migrate`. All additions are additive (new tables + new nullable columns + additive M2M join tables), safe on large tables.
 
 ### Security
 Every query is org/user-scoped; anonymous sees only PUBLISHED. Cross-org request outcomes: mutating another org's DRAFT → permission denied (the resolver 404s the draft at read); mutating a PUBLISHED one → permission denied. Auditor (`can_change=False`) → read allowed, edit/publish denied. Publish gated to role **names** admin/editor/owner (mirroring Dataset). Individual resources restricted to their owner. All scoping is centralized in the permission classes — no inline role logic in resolvers.
@@ -90,7 +90,7 @@ CRUD; role gating (editor edits, auditor denied edit/publish but reads); publish
 #### Layer 4 — Search (`tests/test_publication_search.py`)
 Index-decision (published indexed, draft not); re-index mapping incl. ResourceType/Sector/Geography/Org; signal predicate. Full ES query/filter/pagination behaviour runs against a live cluster (ES is disabled in the deterministic layers).
 
-#### Layer 4 — Linking (`tests/test_publication_linking.py`)
+#### Layer 4 — Linking (`tests/test_publication_linking.py`, which also covers event links)
 Only-published-linkable guard (UC + Collab); stale-link (unpublish/delete hides, re-publish restores); linked-count; IDOR guard (non-owner can't link); the intentional cross-org affordance (org B UC links org A published resource).
 
 #### Layer 5 — API user journey (`tests/journeys/publications/`)

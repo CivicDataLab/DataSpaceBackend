@@ -1,4 +1,7 @@
-"""Schema definitions for collaboratives."""
+"""Schema definitions for collaboratives.
+
+Docs: ./collaborative_architecture.md
+"""
 
 # mypy: disable-error-code=operator
 
