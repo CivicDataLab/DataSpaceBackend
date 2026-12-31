@@ -10,6 +10,7 @@ import re
 from typing import Any, List, Optional
 
 from api.models import Collaborative, Dataset, UseCase
+from api.utils.enums import EventStatus, PublicationStatus
 
 _TAG = re.compile(r"<[^>]+>")
 
@@ -97,8 +98,14 @@ def assert_collaborative_ready(collaborative: Collaborative) -> None:
         missing.append("select at least one sector")
     if not collaborative.sdgs.exists():
         missing.append("select at least one SDG")
-    if not (collaborative.datasets.exists() or collaborative.use_cases.exists()):
-        missing.append("connect at least one dataset or use case")
+    # Readers see only published publications and events, so a draft one does not count.
+    if not (
+        collaborative.datasets.exists()
+        or collaborative.use_cases.exists()
+        or collaborative.publications.filter(status=PublicationStatus.PUBLISHED).exists()
+        or collaborative.events.filter(status=EventStatus.PUBLISHED).exists()
+    ):
+        missing.append("connect at least one dataset, use case, publication or event")
     _refuse_if_missing(missing)
 
 
