@@ -34,6 +34,7 @@ from api.schema.create_in_organization import create_in_organization
 from api.schema.extensions import TrackActivity, TrackModelActivity
 from api.services.publication_linking import (
     assert_can_manage_links,
+    get_linkable_event,
     get_linkable_publication,
     published_publications,
 )
@@ -778,6 +779,47 @@ class Mutation:
         # Every id must exist; drafts among them are still left out on purpose.
         require_all(Publication.objects.all(), publication_ids, "publication")
         collaborative.publications.set(published_publications(publication_ids))
+        collaborative.save()
+        return TypeCollaborative.from_django(collaborative)
+
+    @strawberry_django.mutation(
+        handle_django_errors=True, permission_classes=[ChangeCollaborativePermission]
+    )
+    def add_event_to_collaborative(
+        self, info: Info, collaborative_id: str, event_id: uuid.UUID
+    ) -> TypeCollaborative:
+        """Link a published event to a collaborative (only PUBLISHED linkable)."""
+        event = get_linkable_event(event_id)
+
+        try:
+            collaborative = Collaborative.objects.get(id=collaborative_id)
+        except Collaborative.DoesNotExist:
+            raise ValueError(f"Collaborative with ID {collaborative_id} does not exist.")
+
+        if collaborative.status != CollaborativeStatus.DRAFT:
+            raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
+
+        collaborative.events.add(event)
+        collaborative.save()
+        return TypeCollaborative.from_django(collaborative)
+
+    @strawberry_django.mutation(
+        handle_django_errors=True, permission_classes=[ChangeCollaborativePermission]
+    )
+    def remove_event_from_collaborative(
+        self, info: Info, collaborative_id: str, event_id: uuid.UUID
+    ) -> TypeCollaborative:
+        """Unlink an event from a collaborative."""
+        try:
+            collaborative = Collaborative.objects.get(id=collaborative_id)
+        except Collaborative.DoesNotExist:
+            raise ValueError(f"Collaborative with ID {collaborative_id} does not exist.")
+
+        if collaborative.status != CollaborativeStatus.DRAFT:
+            raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
+
+        # By id, so an event unpublished since it was linked can still be removed
+        collaborative.events.remove(event_id)  # type: ignore[arg-type]
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
 
