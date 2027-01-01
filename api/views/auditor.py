@@ -11,11 +11,24 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from api.models import Organization
+from api.services import activity_log
+from api.utils.enums import ActivityAction, ActivityItemType
 from authorization.models import OrganizationMembership, Role, User
 
 ROLE_CACHE_TTL = 60 * 60  # 1 hour
 
 logger = logging.getLogger(__name__)
+
+
+def _log_member(request: Request, organization: Organization, action: str, member: Any) -> None:
+    activity_log.record(
+        organization.id,
+        request.user,
+        action,
+        ActivityItemType.MEMBER,
+        member.pk,
+        activity_log.display_name(member),
+    )
 
 
 class OrganizationAuditorsView(views.APIView):
@@ -211,6 +224,8 @@ class OrganizationAuditorsView(views.APIView):
             role=auditor_role,
         )
 
+        _log_member(request, organization, ActivityAction.MEMBER_ADD, target_user)
+
         logger.info(
             f"Added user {target_user.username} as auditor to organization {organization.name}"
         )
@@ -267,7 +282,9 @@ class OrganizationAuditorsView(views.APIView):
                 user_id=user_id, organization=organization, role=auditor_role
             )
             username = membership.user.username  # type: ignore[attr-defined]
+            member = membership.user
             membership.delete()
+            _log_member(request, organization, ActivityAction.MEMBER_REMOVE, member)
 
             logger.info(f"Removed auditor {username} from organization {organization.name}")
 
