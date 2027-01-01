@@ -35,7 +35,7 @@ from api.services import publishing
 from api.services.publication_linking import (
     assert_can_manage_links,
     get_linkable_publication,
-    published_publications,
+    linkable_publications,
 )
 from api.types.type_dataset import TypeDataset
 from api.types.type_organization import TypeOrganization
@@ -51,6 +51,7 @@ from api.types.type_usecase_organization import (
 )
 from api.utils.enums import (
     OrganizationRelationshipType,
+    PublicationStatus,
     UseCaseRunningStatus,
     UseCaseStatus,
 )
@@ -60,6 +61,7 @@ from api.utils.input_checks import date_order_error, url_error
 from api.utils.linked_items import (
     find_linkable_dataset,
     hidden_links,
+    shown_with_drafts,
     viewable_datasets,
     viewer,
 )
@@ -652,9 +654,6 @@ class Mutation:
         self, info: Info, use_case_id: str, publication_id: uuid.UUID
     ) -> TypeUseCase:
         """Link a published resource to a use case (only PUBLISHED are linkable)."""
-        # Reject a missing or draft resource before touching the link.
-        publication = get_linkable_publication(publication_id)
-
         try:
             use_case = UseCase.objects.get(id=use_case_id)
         except UseCase.DoesNotExist:
@@ -666,6 +665,7 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
+        publication = get_linkable_publication(publication_id, use_case, info.context.user)
         use_case.publications.add(publication)
         use_case.save()
         return TypeUseCase.from_django(use_case)
@@ -714,9 +714,16 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
-        # Every id must exist; drafts among them are still left out on purpose.
+        # Every id must exist; drafts that may not be linked here are left out on purpose.
         require_all(Publication.objects.all(), publication_ids, "publication")
-        use_case.publications.set(published_publications(publication_ids))
+        user = info.context.user
+        visible = shown_with_drafts(
+            Publication.objects, user, use_case.organization, PublicationStatus.PUBLISHED
+        )
+        use_case.publications.set(
+            linkable_publications(publication_ids, use_case, user)
+            + hidden_links(use_case.publications, visible)
+        )
         use_case.save()
         return TypeUseCase.from_django(use_case)
 

@@ -30,7 +30,7 @@ from api.utils.enums import (
     PublicationStatus,
     UseCaseStatus,
 )
-from api.utils.linked_items import shown_datasets, viewer
+from api.utils.linked_items import shown_datasets, shown_with_drafts, viewer
 from api.utils.qs_utils import StatusCount
 from authorization.types import TypeUser
 
@@ -101,12 +101,17 @@ class TypeUseCase(BaseType):
         except Exception:
             return 0
 
-    @strawberry.field(description="Get published resources linked to this use case.")
-    def publications(self) -> Optional[List["TypePublication"]]:
-        """Get published resources linked to this use case (drafts hidden)."""
+    @strawberry.field(description="Get resources linked to this use case.")
+    def publications(self, info: Info) -> Optional[List["TypePublication"]]:
+        """Published ones; members of the organisation also see its linked drafts."""
         try:
-            # Only published resources render — an unpublished one drops out.
-            queryset = self.publications.filter(status=PublicationStatus.PUBLISHED)  # type: ignore
+            # To everyone else an unpublished resource drops out.
+            queryset = shown_with_drafts(
+                self.publications,  # type: ignore
+                viewer(info),
+                self.organization,  # type: ignore
+                PublicationStatus.PUBLISHED,
+            )
             return TypePublication.from_django_list(queryset)
         except Exception:
             return []
