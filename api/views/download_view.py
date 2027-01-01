@@ -3,9 +3,11 @@ import uuid
 from typing import Any, BinaryIO, Optional, Union, cast
 
 import magic
+import structlog
 from asgiref.sync import sync_to_async
 from django.core.exceptions import ObjectDoesNotExist
 from django.core.files.uploadedfile import UploadedFile
+from django.db import transaction
 from django.http import (
     FileResponse,
     HttpRequest,
@@ -22,9 +24,12 @@ from selenium.webdriver.chrome.webdriver import WebDriver
 from snapshot_selenium import snapshot
 
 from api.models import Resource, ResourceChartDetails, ResourceChartImage
+from api.services import activity_log
 from api.types.type_resource_chart import chart_base
 from api.utils.enums import DataType
 from api.utils.storage import attachment_url
+
+logger = structlog.get_logger(__name__)
 
 
 @sync_to_async
@@ -86,20 +91,25 @@ def get_resource_response(
 
 
 def _track_download(resource: Resource, request: Optional[HttpRequest]) -> None:
-    """Record the download in the activity stream for authenticated users."""
-    if request and hasattr(request, "user") and request.user.is_authenticated:
+    """Record the download: the organisation's log, and the user's activity stream."""
+    user = getattr(request, "user", None)
+    activity_log.record_download(resource.dataset, user)
+    if user and user.is_authenticated:
         # Import here to avoid circular imports
-        import asyncio
-
         from api.activities.resource import track_resource_downloaded
 
-        asyncio.create_task(
-            sync_to_async(track_resource_downloaded)(request.user, resource, request)
-        )
+        # Already in a sync thread; tracking must never fail the download
+        try:
+            with transaction.atomic():
+                track_resource_downloaded(user, resource, request)
+        except Exception as error:
+            logger.error("activity_record_failed", error=str(error))
 
 
 @sync_to_async
-def get_chart_image_response(chart_image: ResourceChartImage) -> HttpResponseBase:
+def get_chart_image_response(
+    chart_image: ResourceChartImage, request: Optional[HttpRequest] = None
+) -> HttpResponseBase:
     """Get file response for a chart image."""
     if not chart_image.image:
         return JsonResponse({"error": "File not found"}, status=404)
@@ -117,7 +127,13 @@ def get_chart_image_response(chart_image: ResourceChartImage) -> HttpResponseBas
         basename = default_name
 
     response["Content-Disposition"] = f'attachment; filename="{basename}"'
+    activity_log.record_download(chart_image, getattr(request, "user", None))
     return response
+
+
+@sync_to_async
+def log_chart_download(chart: ResourceChartDetails, request: HttpRequest) -> None:
+    activity_log.record_download(chart, getattr(request, "user", None))
 
 
 async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpResponseBase:
@@ -135,7 +151,7 @@ async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpRespon
         elif type == "chart_image":
             try:
                 chart_image = await get_chart_image(id)
-                return await get_chart_image_response(chart_image)
+                return await get_chart_image_response(chart_image, request)
             except ResourceChartImage.DoesNotExist:
                 return JsonResponse({"error": "Chart image not found"}, status=404)
             except Exception as e:
@@ -148,6 +164,7 @@ async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpRespon
 
                 response = await generate_chart(resource_chart)
                 response["Content-Disposition"] = 'attachment; filename="chart.png"'
+                await log_chart_download(resource_chart, request)
                 return response
 
             except ObjectDoesNotExist:
