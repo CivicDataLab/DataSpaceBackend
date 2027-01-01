@@ -54,7 +54,7 @@ A new submit or request after any of the last three is a new row. The database a
 | `withdrawReview(itemType, itemId)` | edit rights | either action |
 | `approveReview(reviewId)` | publisher | publishes or unpublishes, in one transaction |
 | `sendBackReview(reviewId, note)` | publisher | note required |
-| `publishAccess(itemType, itemId)` | may see the draft | `canPublish` and the latest review. A declined unpublish request is left out once the item is a draft |
+| `publishAccess(itemType, itemId)` | may see the draft | `canPublish` and the latest review. A declined unpublish request is left out once the item is a draft, here and in `publishReviews` |
 | `publishReviews(state)` | members who can change | the header organisation; latest review per item, newest first |
 | `canPublishHere` | signed in | for the header organisation; true without one |
 
@@ -66,7 +66,7 @@ Every refusal and failure is a top-level error; permission refusals contain the 
 
 Charts have no publish checks.
 
-`unpublish` in the same file is shared by the direct unpublish mutations and `approveReview`: status to DRAFT (AI models: `isPublic` false), then any pending `UNPUBLISH` request is approved. `updateAiModel` does the same when it takes a published model off publication. Publishing closes only `PUBLISH` reviews, and only a pending `PUBLISH` review on a chart holds its dataset and file.
+`unpublish` in the same file is shared by the direct unpublish mutations and `approveReview`: status to DRAFT (AI models: REGISTERED, not public, not active, as the dashboard button sends), then any pending `UNPUBLISH` request is approved. `updateAiModel` does the same when it takes a published model off publication. Publishing closes only `PUBLISH` reviews, and only a pending `PUBLISH` review on a chart holds its dataset and file.
 
 ## Linking drafts
 
@@ -78,7 +78,7 @@ Datasets and use cases linked into an organisation's container must be published
 
 ## Deploy
 
-Run migrations 0074 and 0075. Deploy the backend before the frontend: the frontend build reads the schema. To roll back, roll the frontend back first; the table can stay.
+Run migrations 0074 and 0075. Deploy the backend before the frontend: the frontend build reads the schema. To roll back, roll the frontend back first. The `publish_review` table can stay for code older than reviews, but code from before 0075 cannot insert into it (the new columns have no database default) and reads a pending `UNPUBLISH` row as a publish request: delete those rows, then run `python manage.py migrate api 0074` with the newer image.
 
 ## Tests
 
