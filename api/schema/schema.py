@@ -32,6 +32,7 @@ import api.schema.usecase_dashboard_schema
 import api.schema.usecase_schema
 import api.schema.user_schema
 from api.models import Resource, Tag
+from api.services.activity_mutations import ActivityLogExtension
 from api.types.type_dataset import TypeTag
 from api.types.type_metadata import TypeMetadata
 from api.types.type_resource import TypeResource
@@ -140,5 +141,6 @@ schema = strawberry.Schema(
         DjangoOptimizerExtension,
         TelemetryExtension,
         ErrorFormatterExtension,
+        ActivityLogExtension,
     ],
 )
