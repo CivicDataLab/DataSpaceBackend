@@ -8,6 +8,7 @@ from strawberry.types import Info
 from strawberry_django.optimizer import DjangoOptimizerExtension
 
 import api.schema.access_model_schema
+import api.schema.activity_log_schema
 import api.schema.aimodel_schema
 import api.schema.asset_schema
 import api.schema.collaborative_schema
@@ -32,6 +33,7 @@ import api.schema.usecase_dashboard_schema
 import api.schema.usecase_schema
 import api.schema.user_schema
 from api.models import Resource, Tag
+from api.services.activity_mutations import ActivityLogExtension
 from api.types.type_dataset import TypeTag
 from api.types.type_metadata import TypeMetadata
 from api.types.type_resource import TypeResource
@@ -88,6 +90,7 @@ Query = merge_types(
         api.schema.event_schema.Query,
         api.schema.platform_import_schema.Query,
         api.schema.publish_review_schema.Query,
+        api.schema.activity_log_schema.Query,
         AuthQuery,
     ),
 )
@@ -140,5 +143,6 @@ schema = strawberry.Schema(
         DjangoOptimizerExtension,
         TelemetryExtension,
         ErrorFormatterExtension,
+        ActivityLogExtension,
     ],
 )
