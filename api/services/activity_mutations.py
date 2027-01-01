@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, Optional
 
 import structlog
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import models, transaction
+from django.db import transaction
 from graphql import OperationType
 from strawberry.extensions import SchemaExtension
 
@@ -195,9 +195,10 @@ RULES: Dict[str, Rule] = {
     "publishEvent": Rule(Action.PUBLISH, Event, "eventId"),
     "unpublishEvent": Rule(Action.UNPUBLISH, Event, "eventId"),
     "deleteEvent": Rule(Action.DELETE, Event, "eventId"),
-    # charts. The two "edit" mutations create the chart when it has no id yet
+    # charts. createResourceChart always makes a new one, whatever id it is sent;
+    # editResourceChart does so when it is sent none
     "addResourceChart": Rule(Action.CREATE, ResourceChartDetails),
-    "createResourceChart": _edit(ResourceChartDetails, "chartInput.chartId"),
+    "createResourceChart": Rule(Action.CREATE, ResourceChartDetails),
     "editResourceChart": _edit(ResourceChartDetails, "chartInput.chartId"),
     "publishResourceChart": Rule(Action.PUBLISH, ResourceChartDetails, "chartId"),
     "unpublishResourceChart": Rule(Action.UNPUBLISH, ResourceChartDetails, "chartId"),
@@ -226,7 +227,8 @@ REVIEWS = {
 
 MEMBERSHIPS = {"addUserToOrganization", "assignOrganizationRole", "removeUserFromOrganization"}
 
-# Platform-level mutations, and a user's own profile and uploads: no organisation's item
+# Platform-level mutations, a user's own profile, and the image library (an
+# Asset has an organisation, but the log has no item type for it)
 EXEMPT = {
     "createDataspace",
     "updateDataspace",
@@ -243,7 +245,7 @@ EXEMPT = {
     "deleteTag",
     "deleteTags",
     "updateUser",
-    # An image library; using an image is recorded as an edit of the item
+    # Using an uploaded image is recorded as an edit of the item
     "requestAssetUpload",
     "confirmAssetUpload",
     "deleteAssets",

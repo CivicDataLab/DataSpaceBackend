@@ -114,6 +114,31 @@ def test_a_dataset_grant_is_an_edit_of_the_dataset(cast: Any) -> None:
     )
 
 
+@pytest.mark.parametrize("mutation", ["createResourceChart", "editResourceChart"])
+def test_chart_mutations_name_the_chart_they_made(cast: Any, mutation: str) -> None:
+    resource = kit._dataset(cast.editor, cast.org).resources.first()
+
+    result = run_graphql(
+        f"""mutation {{ {mutation}(chartInput: {{resource: "{resource.pk}", name: "n"}}) {{
+          __typename ... on TypeResourceChart {{ id }} }} }}""",
+        cast.editor,
+        cast.org,
+    )
+
+    assert not result.errors, result.errors
+    (row,) = activity_kit.rows()
+    assert (row.action, row.item_id) == ("CREATE", result.data[mutation]["id"])
+
+
+def test_a_failed_purge_keeps_the_row(cast: Any, monkeypatch: Any) -> None:
+    monkeypatch.setattr(activity_log, "_purged_on", None)
+
+    with mock.patch.object(activity_log, "purge", side_effect=RuntimeError("boom")):
+        ok("addDataset", cast.editor, cast.org)
+
+    assert [row.action for row in activity_kit.rows()] == ["CREATE"]
+
+
 def test_an_individuals_item_is_not_logged(cast: Any) -> None:
     ok("addDataset", cast.stranger, None)
 

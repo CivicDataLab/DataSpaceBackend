@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from api.models import ResourceChartDetails
 from api.schema.schema import schema
 from api.services import activity_mutations
 from tests import activity_kit
@@ -45,6 +46,8 @@ def test_item_mutation_is_placed(cast: Any, mutation: str) -> None:
     result = activity_kit.run_guarded(mutation, item, children, cast.admin, cast.org)
 
     assert kit.went_through(result), (result.errors, result.data)
+    if mutation == "createResourceChart":  # a new chart, whatever id was sent
+        item_id = str(ResourceChartDetails.objects.exclude(pk=item.pk).get().pk)
     found = activity_kit.rows(organization=cast.org, item_id=item_id)
     assert [(row.item_type, row.actor) for row in found] == [
         (activity_kit.item_type_of(kind), cast.admin)
