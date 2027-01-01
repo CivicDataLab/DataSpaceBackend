@@ -28,7 +28,7 @@ from api.models import (
     UseCase,
 )
 from api.utils.aimodel_access import is_published_ai_model
-from api.utils.enums import ReviewItemType, ReviewState
+from api.utils.enums import ReviewAction, ReviewItemType, ReviewState
 from authorization.models import OrganizationMembership
 
 # Organisation roles that publish and unpublish, by name.
@@ -132,7 +132,8 @@ def require_unlocked(user: Any, item: Any) -> None:
 def require_no_pending_chart(user: Any, dataset: Any, resource: Any = None) -> None:
     """For deleting a dataset, or deleting or replacing one of its files.
 
-    A chart waiting for review keeps the data the reviewer was asked to approve.
+    A chart waiting to be published keeps the data the reviewer was asked to
+    approve. A request to unpublish one holds nothing.
     Chart images belong to the dataset, not to a file.
     """
     if may_publish(user, dataset):
@@ -145,13 +146,16 @@ def require_no_pending_chart(user: Any, dataset: Any, resource: Any = None) -> N
     for kind, items in by_kind:
         ids = [str(pk) for pk in items.values_list("pk", flat=True)]
         if PublishReview.objects.filter(
-            item_type=kind, item_id__in=ids, state=ReviewState.PENDING
+            item_type=kind,
+            item_id__in=ids,
+            state=ReviewState.PENDING,
+            action=ReviewAction.PUBLISH,
         ).exists():
             raise PublishRefused(CHART_IN_REVIEW)
 
 
-def close_pending(item: Any, reviewer: Any) -> None:
-    """A publisher published the item: any pending review is approved."""
-    reviews_of(item).filter(state=ReviewState.PENDING).update(
+def close_pending(item: Any, reviewer: Any, action: str = ReviewAction.PUBLISH) -> None:
+    """A publisher did what a pending review asks for: it is approved."""
+    reviews_of(item).filter(state=ReviewState.PENDING, action=action).update(
         state=ReviewState.APPROVED, reviewed_by=reviewer, reviewed_at=timezone.now()
     )

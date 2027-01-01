@@ -781,8 +781,7 @@ class Mutation:
         except UseCase.DoesNotExist:
             raise ValueError(f"Use Case with ID {use_case_id} doesn't exist")
 
-        use_case.status = UseCaseStatus.DRAFT.value
-        use_case.save()
+        publishing.unpublish(use_case, info.context.user)
         return TypeUseCase.from_django(use_case)
 
     # Add a contributor to a use case.

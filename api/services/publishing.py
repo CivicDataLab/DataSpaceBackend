@@ -1,8 +1,8 @@
-"""Publishing, and the review an organisation item goes through first.
+"""Publishing and unpublishing, and the review an organisation member asks for.
 
 One ``publish_*`` function per type, shared by the direct publish mutation and
 ``approveReview``: both run the same readiness checks, and both close a pending
-review. Charts have no readiness checks.
+review. Charts have no readiness checks. ``unpublish`` is shared the same way.
 
 Who may call what is in ``REVIEW_KINDS`` and api/utils/publish_access.py.
 
@@ -45,6 +45,7 @@ from api.utils.enums import (
     DatasetStatus,
     EventStatus,
     PublicationStatus,
+    ReviewAction,
     ReviewItemType,
     ReviewState,
     UseCaseStatus,
@@ -116,6 +117,16 @@ def publish_ai_model(model: AIModel, user: Any) -> None:
         model.status = AIModelStatus.ACTIVE
     model.save()
     close_pending(model, user)
+
+
+def unpublish(item: Any, user: Any) -> None:
+    """Back to draft (an AI model: no longer public), closing any request for it."""
+    if isinstance(item, AIModel):
+        item.is_public = False
+    else:
+        item.status = "DRAFT"  # the value every type uses
+    item.save()
+    close_pending(item, user, ReviewAction.UNPUBLISH)
 
 
 def _sees_org_draft(user: Any, item: Any) -> bool:
@@ -221,7 +232,33 @@ def publish_access(user: Any, item_type: str, item_id: Any) -> "tuple[bool, Any,
     item = _item_for(user, item_type, item_id, "can_see_draft")
     kind = REVIEW_KINDS[item_type]
     can_publish = may_publish(user, item) and kind.can_edit(user, item)
-    return can_publish, reviews_of(item).order_by("-id").first(), item
+    review = reviews_of(item).order_by("-id").first()
+    # A declined request to unpublish says nothing about a draft
+    if (
+        review
+        and review.action == ReviewAction.UNPUBLISH
+        and review.state == ReviewState.CHANGES_REQUESTED
+        and not is_live(item)
+    ):
+        review = None
+    return can_publish, review, item
+
+
+def _create_review(
+    user: Any, item_type: str, item: Any, organization_id: int, **fields: Any
+) -> PublishReview:
+    """The one pending review an item may have."""
+    try:
+        with transaction.atomic():
+            return PublishReview.objects.create(
+                item_type=item_type,
+                item_id=str(item.pk),  # never the caller's spelling of the id
+                organization_id=organization_id,
+                submitted_by=user,
+                **fields,
+            )
+    except IntegrityError:  # one is already pending, or another got there first
+        raise PublishRefused(ALREADY_PENDING) from None
 
 
 def submit_for_review(user: Any, item_type: str, item_id: Any) -> "tuple[PublishReview, Any]":
@@ -234,16 +271,29 @@ def submit_for_review(user: Any, item_type: str, item_id: Any) -> "tuple[Publish
     if reviews_of(item).filter(state=ReviewState.PENDING).exists():
         raise PublishRefused(ALREADY_PENDING)
     _run_ready(lambda: REVIEW_KINDS[item_type].check(item))
-    try:
-        with transaction.atomic():
-            review = PublishReview.objects.create(
-                item_type=item_type,
-                item_id=str(item.pk),  # never the caller's spelling of the id
-                organization_id=organization_id,
-                submitted_by=user,
-            )
-    except IntegrityError:  # another submit got there first
-        raise PublishRefused(ALREADY_PENDING) from None
+    return _create_review(user, item_type, item, organization_id), item
+
+
+def request_unpublish(
+    user: Any, item_type: str, item_id: Any, note: str
+) -> "tuple[PublishReview, Any]":
+    """Ask a publisher to unpublish. The item stays live, and locked, meanwhile."""
+    item = _item_for(user, item_type, item_id, "can_edit")
+    organization_id = organization_id_of(item)
+    if organization_id is None:
+        raise PublishRefused("Only an organisation's items are reviewed; unpublish it directly.")
+    if not is_live(item):
+        raise PublishRefused("This is not published.")
+    if not note.strip():
+        raise PublishRefused("A reason is required to request unpublishing.")
+    review = _create_review(
+        user,
+        item_type,
+        item,
+        organization_id,
+        action=ReviewAction.UNPUBLISH,
+        request_note=note.strip(),
+    )
     return review, item
 
 
@@ -292,8 +342,11 @@ def _pending_for_publisher(user: Any, review_id: Any) -> "tuple[PublishReview, A
 def approve_review(user: Any, review_id: Any) -> "tuple[PublishReview, Any]":
     with transaction.atomic():
         review, item = _pending_for_publisher(user, review_id)
-        _run_ready(lambda: REVIEW_KINDS[review.item_type].publish(item, user))
-        review.refresh_from_db()  # publish closed it
+        if review.action == ReviewAction.UNPUBLISH:
+            unpublish(item, user)
+        else:
+            _run_ready(lambda: REVIEW_KINDS[review.item_type].publish(item, user))
+        review.refresh_from_db()  # either one closed it
     return review, item
 
 

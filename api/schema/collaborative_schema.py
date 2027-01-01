@@ -915,8 +915,7 @@ class Mutation:
         except Collaborative.DoesNotExist:
             raise ValueError(f"Collaborative with ID {collaborative_id} doesn't exist")
 
-        collaborative.status = CollaborativeStatus.DRAFT.value
-        collaborative.save()
+        publishing.unpublish(collaborative, info.context.user)
         return TypeCollaborative.from_django(collaborative)
 
     # Add a contributor to a collaborative.

@@ -16,7 +16,6 @@ from api.utils.dataset_access import (
     can_view_chart,
     visible_charts_q,
 )
-from api.utils.enums import ChartStatus
 from api.utils.input_checks import blank_error, too_long_error
 from api.utils.publish_access import require_publisher
 
@@ -211,8 +210,7 @@ class Mutation:
     ) -> bool:
         try:
             image = ResourceChartImage.objects.get(id=resource_chart_image_id)
-            image.status = ChartStatus.DRAFT
-            image.save()
+            publishing.unpublish(image, info.context.user)
             return True
         except ResourceChartImage.DoesNotExist as e:
             raise ValueError(
