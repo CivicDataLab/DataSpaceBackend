@@ -15,6 +15,7 @@ from api.utils.dataset_access import (
     can_view_dataset,
     viewable_datasets_q,
 )
+from api.utils.publish_access import PublishRefused
 from authorization.models import DatasetPermission, OrganizationMembership, Role, User
 
 
@@ -29,6 +30,10 @@ def ctx(user, org=None):
 
 def info(user):
     return types.SimpleNamespace(context=ctx(user), field_name="updateDataset")
+
+
+# May publish, and so change a published dataset, in the fixture's organisation
+PUBLISHERS = {"admin", "superuser"}
 
 
 def run(user, query, org=None, **variables):
@@ -127,10 +132,15 @@ def test_update_dataset_permission_uses_edit_rule(w, who):
     perm = UpdateDatasetPermission()
     for x, expected in zip((w.d.draft, w.d.published, w.d.archived), EDIT[who]):
         for key in ("update_dataset_input", "update_metadata_input", "update_input"):
-            got = perm.has_permission(
+            call = lambda: perm.has_permission(
                 None, info(w.u[who]), **{key: types.SimpleNamespace(dataset=x.id)}
             )
-            assert bool(got) == expected, (who, x.status, key)
+            # A published organisation dataset is locked for everyone but its publishers.
+            if expected and x.status == "PUBLISHED" and who not in PUBLISHERS:
+                with pytest.raises(PublishRefused, match="permission"):
+                    call()
+            else:
+                assert bool(call()) == expected, (who, x.status, key)
 
 
 def test_update_dataset_permission_edges(w):

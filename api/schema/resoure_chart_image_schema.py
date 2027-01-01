@@ -9,6 +9,7 @@ from strawberry.types import Info
 from strawberry_django.mutations import mutations
 
 from api.models import Dataset, ResourceChartImage
+from api.services import publishing
 from api.types.type_resource_chart_image import TypeResourceChartImage
 from api.utils.dataset_access import (
     ChangeDatasetPartPermission,
@@ -17,6 +18,7 @@ from api.utils.dataset_access import (
 )
 from api.utils.enums import ChartStatus
 from api.utils.input_checks import blank_error, too_long_error
+from api.utils.publish_access import require_publisher
 
 
 @strawberry_django.input(
@@ -83,13 +85,33 @@ class ChangeChartImagePermission(ChangeDatasetPartPermission):
                 if not dataset:
                     return None
                 found.append(dataset)
-        image_id = kwargs.get("resource_chart_image_id") or getattr(data, "id", None)
+        image_id = self._image_id(kwargs)
         if image_id:
             image = ResourceChartImage.objects.select_related("dataset").filter(id=image_id).first()
             if not image or not image.dataset:
                 return None
             found.append(image.dataset)
         return found
+
+    def targets(self, kwargs: Any, datasets: list) -> list:
+        """The existing image being changed; a new one locks nothing."""
+        image_id = self._image_id(kwargs)
+        return list(ResourceChartImage.objects.filter(id=image_id)) if image_id else []
+
+    def _image_id(self, kwargs: Any) -> Any:
+        data = kwargs.get("input")
+        return kwargs.get("resource_chart_image_id") or getattr(data, "id", None)
+
+
+class PublishChartImagePermission(ChangeChartImagePermission):
+    """Publishing and unpublishing also need the organisation's publisher role."""
+
+    def has_permission(self, source: Any, info: Info, **kwargs: Any) -> bool:
+        if not super().has_permission(source, info, **kwargs):
+            return False
+        for image in self.targets(kwargs, []):
+            require_publisher(info.context.user, image)
+        return True
 
 
 def _checked_image_name(name: Optional[str], saved_name: Optional[str]) -> str:
@@ -169,13 +191,12 @@ class Mutation:
         return TypeResourceChartImage.from_django(image)
 
     @strawberry_django.mutation(
-        handle_django_errors=False, permission_classes=[ChangeChartImagePermission]
+        handle_django_errors=False, permission_classes=[PublishChartImagePermission]
     )
     def publish_resource_chart_image(self, info: Info, resource_chart_image_id: uuid.UUID) -> bool:
         try:
             image = ResourceChartImage.objects.get(id=resource_chart_image_id)
-            image.status = ChartStatus.PUBLISHED
-            image.save()
+            publishing.publish_chart(image, info.context.user)
             return True
         except ResourceChartImage.DoesNotExist as e:
             raise ValueError(
@@ -183,7 +204,7 @@ class Mutation:
             )
 
     @strawberry_django.mutation(
-        handle_django_errors=False, permission_classes=[ChangeChartImagePermission]
+        handle_django_errors=False, permission_classes=[PublishChartImagePermission]
     )
     def unpublish_resource_chart_image(
         self, info: Info, resource_chart_image_id: uuid.UUID

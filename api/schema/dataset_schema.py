@@ -33,7 +33,7 @@ from api.schema.base_mutation import (
     MutationResponse,
 )
 from api.schema.extensions import TrackActivity, TrackModelActivity
-from api.services.publish_requirements import assert_dataset_ready
+from api.services import publishing
 from api.types.type_dataset import (
     DatasetFilter,
     DatasetOrder,
@@ -66,6 +66,7 @@ from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import choice_error, range_error, too_long_error
 from api.utils.organization_access import can_list_organization
 from api.utils.public_links import parse_public_id
+from api.utils.publish_access import require_unlocked
 from api.utils.qs_utils import (
     FilterSpec,
     SortSpec,
@@ -110,6 +111,14 @@ class ChangeDatasetPermission(DatasetPermissionGraphQL):
 class DeleteDatasetPermission(DatasetPermissionGraphQL):
     def __init__(self) -> None:
         super().__init__(operation="delete")
+
+    def has_permission(self, source: Any, info: Info, **kwargs: Any) -> bool:
+        if not super().has_permission(source, info, **kwargs):
+            return False
+        dataset = Dataset.objects.filter(id=kwargs.get("dataset_id")).first()
+        if dataset:
+            require_unlocked(info.context.user, dataset)
+        return True
 
 
 # Create organization permission class for 'add' operation
@@ -248,9 +257,10 @@ class UpdateDatasetPermission(BasePermission):
             return False
 
         dataset = Dataset.objects.filter(id=update_dataset_input.dataset).first()
-        if not dataset:
+        if not dataset or not can_change_dataset(user, dataset):
             return False
-        return can_change_dataset(user, dataset)
+        require_unlocked(user, dataset)
+        return True
 
 
 class ChangePromptResourcePermission(ChangeDatasetPartPermission):
@@ -985,9 +995,7 @@ class Mutation:
         except Dataset.DoesNotExist as e:
             raise ValueError(f"Dataset with ID {dataset_id} does not exist.")
 
-        assert_dataset_ready(dataset)
-        dataset.status = DatasetStatus.PUBLISHED.value
-        dataset.save()
+        publishing.publish_dataset(dataset, info.context.user)
         return TypeDataset.from_django(dataset)
 
     @strawberry_django.mutation(
