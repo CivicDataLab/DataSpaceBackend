@@ -40,6 +40,8 @@ class PublishReview(models.Model):
         related_name="+",
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
+    # The item's content when this was asked; api/services/review_snapshot.py
+    snapshot = models.JSONField(null=True, blank=True, editable=False)
 
     def __str__(self) -> str:
         return f"{self.item_type} {self.item_id} {self.state}"
