@@ -27,6 +27,21 @@ def _may_link_draft(item: Any, container: Any, user: Any) -> bool:
     )
 
 
+def assert_linkable(items: List[Any], linked: Any, container: Any, user: Any, what: str) -> None:
+    """Datasets and use cases going into an organisation's ``container`` are
+    published, or drafts of that organisation. Links it already has are kept.
+
+    The caller has checked that the user may see each item.
+    """
+    if container.organization_id is None:
+        return
+    kept = set(linked.values_list("pk", flat=True))
+    for item in items:
+        if item.status != "PUBLISHED" and item.pk not in kept:
+            if not _may_link_draft(item, container, user):
+                raise ValueError(f"Only a published {what}, or your organisation's, can be linked.")
+
+
 def get_linkable_publication(publication_id: Any, container: Any, user: Any) -> Publication:
     """Load a resource that is allowed to be linked into ``container``, or raise."""
     try:

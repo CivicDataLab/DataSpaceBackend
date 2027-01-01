@@ -38,6 +38,7 @@ from api.schema.extensions import TrackActivity, TrackModelActivity
 from api.services import publishing
 from api.services.publication_linking import (
     assert_can_manage_links,
+    assert_linkable,
     get_linkable_event,
     get_linkable_publication,
     linkable_publications,
@@ -617,6 +618,7 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
+        assert_linkable([dataset], collaborative.datasets, collaborative, viewer(info), "dataset")
         collaborative.datasets.add(dataset)
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
@@ -641,6 +643,7 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
+        assert_linkable([usecase], collaborative.use_cases, collaborative, viewer(info), "use case")
         collaborative.use_cases.add(usecase)
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
@@ -710,6 +713,7 @@ class Mutation:
 
         visible = viewable_datasets(viewer(info))
         datasets = require_all(visible, dataset_ids, "dataset")
+        assert_linkable(datasets, collaborative.datasets, collaborative, viewer(info), "dataset")
         collaborative.datasets.set(datasets + hidden_links(collaborative.datasets, visible))
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
@@ -855,6 +859,7 @@ class Mutation:
 
         visible = viewable_use_cases(viewer(info))
         use_cases = require_all(visible, use_case_ids, "use case")
+        assert_linkable(use_cases, collaborative.use_cases, collaborative, viewer(info), "use case")
         collaborative.use_cases.set(use_cases + hidden_links(collaborative.use_cases, visible))
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
