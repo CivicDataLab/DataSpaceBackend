@@ -282,8 +282,9 @@ def _content(obj: Any) -> Dict[str, Any]:
                 field.m2m_reverse_field_name(), "relationship_type"
             )
         content[field.name] = sorted(map(str, rows))
+    relations = {field.get_accessor_name() for field in obj._meta.related_objects}
     for name in _ROWS:
-        if hasattr(obj, name):
+        if name in relations:  # AIModel.metadata is a plain JSON field
             rows = getattr(obj, name).all()
             content[name] = sorted(
                 str(_values(row, skip=("dataset", "collaborative", "usecase"))) for row in rows
