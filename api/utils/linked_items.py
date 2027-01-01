@@ -53,7 +53,7 @@ def shown_use_cases(linked: "Manager[UseCase]", user: Any) -> "QuerySet[UseCase]
 
 
 def shown_with_drafts(
-    items: "Manager[Any]", user: Any, organization: Any, published: str
+    items: "Manager[Any] | QuerySet[Any]", user: Any, organization: Any, published: str
 ) -> "QuerySet[Any]":
     """Published publications or events, plus the drafts of the container's own
     organisation for its members."""

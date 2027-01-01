@@ -11,7 +11,7 @@ only: the ``can_view_*`` / ``can_change_*`` rules also serve draft reads.
 Docs: api/services/publish_review_architecture.md
 """
 
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from django.utils import timezone
 from graphql import GraphQLError
@@ -73,7 +73,7 @@ def organization_id_of(item: Any) -> Optional[int]:
         return item.resource.dataset.organization_id
     if isinstance(item, ResourceChartImage):
         return item.dataset.organization_id if item.dataset else None
-    return item.organization_id
+    return cast(Optional[int], item.organization_id)
 
 
 def publishes_for(user: Any, organization_id: Any) -> bool:
@@ -103,7 +103,7 @@ def is_live(item: Any) -> bool:
     """Whether the item itself is published (charts: their own status)."""
     if isinstance(item, AIModel):
         return is_published_ai_model(item)
-    return item.status == "PUBLISHED"
+    return bool(item.status == "PUBLISHED")
 
 
 def reviews_of(item: Any) -> Any:

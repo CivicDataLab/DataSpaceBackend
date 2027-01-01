@@ -115,7 +115,7 @@ class DeleteDatasetPermission(DatasetPermissionGraphQL):
     def has_permission(self, source: Any, info: Info, **kwargs: Any) -> bool:
         if not super().has_permission(source, info, **kwargs):
             return False
-        dataset = Dataset.objects.filter(id=kwargs.get("dataset_id")).first()
+        dataset = _find_dataset(kwargs.get("dataset_id"), None)
         if dataset:
             require_unlocked(info.context.user, dataset)
         return True
