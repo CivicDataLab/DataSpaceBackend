@@ -34,6 +34,7 @@ from api.schema.extensions import TrackActivity, TrackModelActivity
 from api.services import publishing
 from api.services.publication_linking import (
     assert_can_manage_links,
+    assert_linkable,
     get_linkable_publication,
     linkable_publications,
 )
@@ -596,6 +597,7 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
+        assert_linkable([dataset], use_case.datasets, use_case, viewer(info), "dataset")
         use_case.datasets.add(dataset)
         use_case.save()
         return TypeUseCase.from_django(use_case)
@@ -643,6 +645,7 @@ class Mutation:
 
         visible = viewable_datasets(viewer(info))
         datasets = require_all(visible, dataset_ids, "dataset")
+        assert_linkable(datasets, use_case.datasets, use_case, viewer(info), "dataset")
         use_case.datasets.set(datasets + hidden_links(use_case.datasets, visible))
         use_case.save()
         return TypeUseCase.from_django(use_case)
