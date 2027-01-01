@@ -10,7 +10,7 @@ A collaborative connects four kinds of item: datasets, use cases, publications a
 
 ### How the repos connect
 - The frontend creates the item with its own mutations (`createPublication`, `createEvent`, and so on), then connects it here one at a time with an add mutation.
-- Publications and events must be published before they are connected. Datasets and use cases may be connected as drafts.
+- Publications and events must be published before they are connected, except drafts of the collaborative's own organisation (see `../services/publish_review_architecture.md`). Datasets and use cases may be connected as drafts.
 - The public page reads `datasets`, `useCases`, `publications` and `events` from `TypeCollaborative`.
 - The frontend build reads the live schema, so the backend is deployed first and rolled back last (see Rollback).
 
@@ -20,7 +20,7 @@ A collaborative connects four kinds of item: datasets, use cases, publications a
 |---|---|
 | Event links | GraphQL `addEventToCollaborative`, `removeEventFromCollaborative`, `TypeCollaborative.events` |
 | Publication links | GraphQL, see `publication_architecture.md` |
-| Publish rule | GraphQL `publishCollaborative` |
+| Publish rule | GraphQL `publishCollaborative`; who may publish: `../services/publish_review_architecture.md` |
 
 ---
 
@@ -33,14 +33,14 @@ A collaborative connects four kinds of item: datasets, use cases, publications a
 A provider shows the events of a collaborative on its page, including events published by another organisation.
 
 ### Flow (English)
-- **Add:** check the caller may change the collaborative → load the event, refusing a missing or draft one → load the collaborative, refusing one that is not a draft → link → save, which moves `modified`.
+- **Add:** check the caller may change the collaborative → load the collaborative, refusing one that is not a draft → load the event, refusing a missing one, or a draft that is not the collaborative's own organisation's → link → save, which moves `modified`.
 - **Remove:** same rights and draft checks → unlink by id → save. The event's status is not checked, so an event that was unpublished after it was linked can still be removed. Removing an event that is not linked changes nothing.
-- **Read:** published events only, last modified first, the same for every reader including the owner. An unpublished event drops out of the list and comes back when it is published again. The link is kept in between.
+- **Read:** published events, last modified first. Members of the collaborative's organisation also see its own linked drafts. To everyone else an unpublished event drops out of the list and comes back when it is published again. The link is kept in between.
 
 There is no replace-the-list mutation: the frontend connects and removes one item at a time.
 
 ### Helpers
-- `get_linkable_event(event_id) -> Event` (`api/services/publication_linking.py`, tier 2): returns a published event. Raises `ValueError` with "Event <id> does not exist." or "Only a published event can be linked."
+- `get_linkable_event(event_id, container, user) -> Event` (`api/services/publication_linking.py`, tier 2): returns an event that may be linked. Raises `ValueError` with "Event <id> does not exist." or "Only a published event can be linked."
 
 ### Data model
 `Collaborative.events`, a many-to-many to `Event` (table `collaborative_events`, migration 0073). Deleting an event or a collaborative deletes its links. The create and update inputs do not list it: strawberry-django leaves many-to-many fields out of `fields="__all__"`.
@@ -90,7 +90,7 @@ n/a, all assertions are deterministic.
 A collaborative cannot go public while it has nothing to show, whichever client publishes it.
 
 ### Flow (English)
-Check rights → collect everything missing → refuse with one message that names it all, or set the status to published. Needed: title, description, a sector, an SDG and at least one connected item.
+Check rights (an organisation's collaborative needs its admin or owner; others submit it for review) → collect everything missing → refuse with one message that names it all, or set the status to published. Needed: title, description, a sector, an SDG and at least one connected item.
 
 Any one dataset, use case, published publication or published event is enough. A draft publication or event does not count, because no reader would see it. Draft datasets and use cases do count, as before.
 
@@ -106,7 +106,7 @@ Reads the four link tables. Writes `status`.
 Up to four existence checks on indexed join tables, stopping at the first match.
 
 ### Security
-Same permission class as the links, with the same answer for another organisation.
+`PublishCollaborativePermission`: the publisher rule for an organisation's collaborative, the link rights for an individual one. While it is published or in review, only publishers can change or delete it.
 
 ### SDK impact
 SDK: no, there is no collaborative client.
