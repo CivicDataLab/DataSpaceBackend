@@ -474,3 +474,23 @@ class ImportPlatform(models.TextChoices):
     KAGGLE = "KAGGLE"
     HUGGINGFACE = "HUGGINGFACE"
     GITHUB = "GITHUB"
+
+
+class ReviewItemType(models.TextChoices):
+    """What can be reviewed before publishing. A prompt dataset is a DATASET."""
+
+    DATASET = "DATASET"
+    AI_MODEL = "AI_MODEL"
+    USE_CASE = "USE_CASE"
+    COLLABORATIVE = "COLLABORATIVE"
+    PUBLICATION = "PUBLICATION"
+    EVENT = "EVENT"
+    CHART = "CHART"
+    CHART_IMAGE = "CHART_IMAGE"
+
+
+class ReviewState(models.TextChoices):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    CHANGES_REQUESTED = "CHANGES_REQUESTED"
+    WITHDRAWN = "WITHDRAWN"
