@@ -101,6 +101,7 @@ def test_a_declined_request_says_nothing_about_a_draft(cast: Any, kind: str) -> 
     assert kit.went_through(kit.act(kind, "unpublish", item, cast.admin))
 
     assert ok(access(kind, item.pk, cast.editor, cast.org))["review"] is None
+    assert ok(reviews(cast.admin, cast.org)) == []
 
 
 @pytest.mark.parametrize("kind", kit.KINDS)
@@ -155,6 +156,16 @@ def test_refused_requests(cast: Any, kind: str) -> None:
     ok(request(kind, item, cast.editor))
     assert "already waiting" in refusal(request(kind, item, cast.editor))
     assert "already published" in refusal(submit(kind, item, cast.editor))
+
+
+def test_approval_unpublishes_a_model_as_the_button_does(cast: Any) -> None:
+    model = live(cast, "ai_model")
+    review_id = ok(request("ai_model", model, cast.editor))["id"]
+
+    ok(approve(review_id, cast.admin, cast.org))
+
+    model.refresh_from_db()
+    assert (model.status, model.is_public, model.is_active) == ("REGISTERED", False, False)
 
 
 def test_only_publishers_decide_a_request(cast: Any) -> None:
