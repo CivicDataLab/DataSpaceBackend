@@ -1,5 +1,5 @@
 import datetime
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 import strawberry
 
@@ -72,3 +72,18 @@ class TypePublishAccess:
     review: Optional[TypePublishReview] = strawberry.field(
         default=None, description="The item's latest review, if any."
     )
+
+
+@strawberry.type
+class TypeReviewChange:
+    label: str
+    before: str = strawberry.field(description="Plain text; lists are one entry per line.")
+    after: str
+
+
+@strawberry.type
+class TypeReviewChanges:
+    baseline_at: Optional[datetime.datetime] = strawberry.field(
+        description="When the compared version was submitted; null if none is recorded."
+    )
+    changes: List[TypeReviewChange]
