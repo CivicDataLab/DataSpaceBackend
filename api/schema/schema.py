@@ -20,6 +20,7 @@ import api.schema.organization_data_schema
 import api.schema.organization_schema
 import api.schema.platform_import_schema
 import api.schema.publication_schema
+import api.schema.publish_review_schema
 import api.schema.resource_chart_schema
 import api.schema.resource_schema
 import api.schema.resoure_chart_image_schema
@@ -86,6 +87,7 @@ Query = merge_types(
         api.schema.publication_schema.Query,
         api.schema.event_schema.Query,
         api.schema.platform_import_schema.Query,
+        api.schema.publish_review_schema.Query,
         AuthQuery,
     ),
 )
@@ -111,6 +113,7 @@ Mutation = merge_types(
         api.schema.publication_schema.Mutation,
         api.schema.event_schema.Mutation,
         api.schema.platform_import_schema.Mutation,
+        api.schema.publish_review_schema.Mutation,
         api.schema.asset_schema.Mutation,
         AuthMutation,
     ),
