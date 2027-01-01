@@ -8,6 +8,7 @@ from strawberry.types import Info
 from strawberry_django.optimizer import DjangoOptimizerExtension
 
 import api.schema.access_model_schema
+import api.schema.activity_log_schema
 import api.schema.aimodel_schema
 import api.schema.asset_schema
 import api.schema.collaborative_schema
@@ -89,6 +90,7 @@ Query = merge_types(
         api.schema.event_schema.Query,
         api.schema.platform_import_schema.Query,
         api.schema.publish_review_schema.Query,
+        api.schema.activity_log_schema.Query,
         AuthQuery,
     ),
 )
