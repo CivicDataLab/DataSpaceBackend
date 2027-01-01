@@ -45,7 +45,7 @@ from api.utils.aimodel_credentials import (
     check_version_credentials,
     credentials_error,
 )
-from api.utils.enums import AIModelFramework, HFModelClass
+from api.utils.enums import AIModelFramework, HFModelClass, ReviewAction
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import (
     API_TIMEOUT_RANGE,
@@ -726,8 +726,11 @@ class Mutation:
             require_publisher(user, model)
 
         model.save()
+        # The save did what a pending review may have asked for
         if is_published_ai_model(model):
             close_pending(model, user)
+        elif was_published:
+            close_pending(model, user, ReviewAction.UNPUBLISH)
 
         # Handle tags separately
         if input.tags is not None:

@@ -36,7 +36,6 @@ from api.services.publication_service import (
     create_publication,
     get_scoped_publications,
     resolve_pagination,
-    set_publication_status,
     validate_draft_inputs,
 )
 from api.types.type_publication import (
@@ -48,7 +47,6 @@ from api.types.type_publication import (
     TypeResourceType,
     publication_license,
 )
-from api.utils.enums import PublicationStatus
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.qs_utils import (
     FilterSpec,
@@ -358,7 +356,7 @@ class Mutation:
         publication = _get_publication_or_raise(publication_id)
 
         # Back to draft; the render-time filters do the hiding, no links change.
-        publication = set_publication_status(publication, PublicationStatus.DRAFT)
+        publishing.unpublish(publication, info.context.user)
         return MutationResponse.success_response(TypePublication.from_django(publication))
 
     @strawberry.mutation

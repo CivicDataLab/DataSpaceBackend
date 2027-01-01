@@ -4,11 +4,12 @@ from typing import Any, Optional
 import strawberry
 
 from api.models import AIModel, PublishReview, ResourceChartDetails, ResourceChartImage
-from api.utils.enums import ReviewItemType, ReviewState
+from api.utils.enums import ReviewAction, ReviewItemType, ReviewState
 from api.utils.user_privacy import public_display_name
 
 ReviewItemTypeEnum = strawberry.enum(ReviewItemType)  # type: ignore
 ReviewStateEnum = strawberry.enum(ReviewState)  # type: ignore
+ReviewActionEnum = strawberry.enum(ReviewAction)  # type: ignore
 
 
 def _name(user: Any) -> str:
@@ -37,8 +38,10 @@ class TypePublishReview:
     item_id: str
     item_title: str
     dataset_id: Optional[str] = strawberry.field(description="Charts and chart images only.")
+    action: ReviewActionEnum  # type: ignore[valid-type]
     state: ReviewStateEnum  # type: ignore[valid-type]
-    note: str
+    request_note: str = strawberry.field(description="Why unpublishing was asked for.")
+    note: str = strawberry.field(description="The reviewer's note.")
     submitted_by_name: str
     submitted_at: datetime.datetime
     reviewed_by_name: Optional[str]
@@ -52,7 +55,9 @@ class TypePublishReview:
             item_id=review.item_id,
             item_title=_title(item),
             dataset_id=_dataset_id(item),
+            action=ReviewAction(review.action),
             state=ReviewState(review.state),
+            request_note=review.request_note,
             note=review.note,
             submitted_by_name=_name(review.submitted_by) if review.submitted_by else "",
             submitted_at=review.submitted_at,

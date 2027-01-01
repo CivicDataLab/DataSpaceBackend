@@ -26,7 +26,7 @@ from api.utils.dataset_access import (
     can_view_chart,
     visible_charts_q,
 )
-from api.utils.enums import AggregateType, ChartStatus, ChartTypes
+from api.utils.enums import AggregateType, ChartTypes
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import blank_error, too_long_error
 from api.utils.publish_access import require_publisher
@@ -567,8 +567,7 @@ class Mutation:
     def unpublish_resource_chart(self, info: Info, chart_id: uuid.UUID) -> bool:
         try:
             chart = ResourceChartDetails.objects.get(id=chart_id)
-            chart.status = ChartStatus.DRAFT
-            chart.save()
+            publishing.unpublish(chart, info.context.user)
             return True
         except ResourceChartDetails.DoesNotExist as e:
             raise ValueError(f"Resource Chart with ID {chart_id} does not exist.")

@@ -20,7 +20,6 @@ from api.services.event_service import (
     apply_event_update,
     create_event,
     get_scoped_events,
-    set_event_status,
 )
 from api.types.type_event import EventResponse, TypeEvent
 from api.utils.enums import EventStatus
@@ -256,7 +255,7 @@ class Mutation:
     def unpublish_event(self, info: Info, event_id: uuid.UUID) -> MutationResponse[TypeEvent]:
         """Move an event back to draft."""
         event = _get_event_or_raise(event_id)
-        event = set_event_status(event, EventStatus.DRAFT)
+        publishing.unpublish(event, info.context.user)
         return MutationResponse.success_response(TypeEvent.from_django(event))
 
     @strawberry.mutation

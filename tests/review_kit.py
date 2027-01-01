@@ -604,6 +604,7 @@ EXEMPT = {
     "deleteAssets",
     # The review calls themselves (test_publish_review.py)
     "submitForReview",
+    "requestUnpublish",
     "withdrawReview",
     "approveReview",
     "sendBackReview",

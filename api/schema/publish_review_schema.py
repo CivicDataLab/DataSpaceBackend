@@ -1,4 +1,4 @@
-"""Submitting organisation items for review, and deciding on them.
+"""Asking for an organisation item to be published or unpublished, and deciding.
 
 Logic: api/services/publishing.py. Docs:
 api/services/publish_review_architecture.md
@@ -19,6 +19,7 @@ from api.types.type_publish_review import (
     TypePublishAccess,
     TypePublishReview,
 )
+from api.utils.enums import ReviewAction
 from api.utils.publish_access import publishes_for
 from authorization.activity import record_activity
 from authorization.permissions import IsAuthenticated
@@ -57,13 +58,14 @@ class Query:
         return [TypePublishReview.build(review, item) for review, item in reviews]
 
 
-def _record_published(info: Info, item: Any) -> None:
-    """The activity the direct publish mutations record."""
+def _record_decision(info: Info, review: Any, item: Any) -> None:
+    """The activity the direct publish and unpublish mutations record."""
+    verb = "unpublished" if review.action == ReviewAction.UNPUBLISH else "published"
     try:
         record_activity(
-            actor=info.context.user, verb="published", action_object=item, request=info.context
+            actor=info.context.user, verb=verb, action_object=item, request=info.context
         )
-    except Exception as error:  # the item is published either way
+    except Exception as error:  # the decision stands either way
         logger.error("activity_record_failed", error=str(error))
 
 
@@ -78,24 +80,36 @@ class Mutation:
         return TypePublishReview.build(review, item)
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
+    def request_unpublish(
+        self,
+        info: Info,
+        item_type: ReviewItemTypeEnum,  # type: ignore[valid-type]
+        item_id: str,
+        note: str,
+    ) -> TypePublishReview:
+        """Ask an organisation admin to unpublish. Needs edit rights on the item."""
+        review, item = publishing.request_unpublish(info.context.user, item_type, item_id, note)
+        return TypePublishReview.build(review, item)
+
+    @strawberry.mutation(permission_classes=[IsAuthenticated])
     def withdraw_review(
         self, info: Info, item_type: ReviewItemTypeEnum, item_id: str  # type: ignore[valid-type]
     ) -> TypePublishReview:
-        """Take a pending item back to edit it. Needs edit rights on it."""
+        """Take back a pending submission or request. Needs edit rights on the item."""
         review, item = publishing.withdraw_review(info.context.user, item_type, item_id)
         return TypePublishReview.build(review, item)
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
     def approve_review(self, info: Info, review_id: strawberry.ID) -> TypePublishReview:
-        """Publish the item under review. Organisation admins and owners only."""
+        """Publish or unpublish, as the review asks. Organisation admins and owners only."""
         review, item = publishing.approve_review(info.context.user, review_id)
-        _record_published(info, item)
+        _record_decision(info, review, item)
         return TypePublishReview.build(review, item)
 
     @strawberry.mutation(permission_classes=[IsAuthenticated])
     def send_back_review(
         self, info: Info, review_id: strawberry.ID, note: str
     ) -> TypePublishReview:
-        """Return the item with a note. Organisation admins and owners only."""
+        """Decline with a note. Organisation admins and owners only."""
         review, item = publishing.send_back_review(info.context.user, review_id, note)
         return TypePublishReview.build(review, item)

@@ -1025,8 +1025,7 @@ class Mutation:
             raise ValueError(f"Dataset with ID {dataset_id} does not exist.")
 
         # TODO: validate dataset
-        dataset.status = DatasetStatus.DRAFT.value
-        dataset.save()
+        publishing.unpublish(dataset, info.context.user)
         return TypeDataset.from_django(dataset)
 
     @strawberry_django.mutation(
