@@ -14,6 +14,7 @@ from api.models import (
     UseCase,
     UseCaseDashboard,
 )
+from api.utils.dataset_access import can_change_dataset
 from api.utils.enums import EventStatus, PublicationStatus
 from api.utils.organization_access import can_add_to_organization
 from api.utils.owned_item_access import can_manage_item, find_by_id
@@ -448,8 +449,11 @@ class PublishDatasetPermission(BasePermission):
             return False
 
         # Neither creating it nor a DatasetPermission lets anyone else publish
-        # an organisation's dataset
+        # an organisation's dataset. Only someone who may edit it hears why: for
+        # anyone else the answer is the same as for a missing id.
         if dataset.organization_id:
+            if not can_change_dataset(request.user, dataset):
+                return False
             require_publisher(request.user, dataset)
             return True
 
@@ -815,14 +819,15 @@ class OwnedItemPermission(BasePermission):  # type: ignore[misc]
         item = self.item(kwargs)
         if item is None:
             return False
-        if self.operation == "publish":
-            if item.organization_id:
-                require_publisher(user, item)
-                return True
-            return can_manage_item(user, item)
-        if not can_manage_item(user, item, self.operation):
+        # Rights first, so that only someone who may edit the item hears why it
+        # is refused: for anyone else the answer is the same as for a missing id.
+        right = "change" if self.operation == "publish" else self.operation
+        if not can_manage_item(user, item, right):
             return False
-        require_unlocked(user, item)
+        if self.operation != "publish":
+            require_unlocked(user, item)
+        elif item.organization_id:
+            require_publisher(user, item)
         return True
 
 
