@@ -19,6 +19,7 @@ from api.models.Organization import Organization
 from api.models.PromptDataset import PromptDataset
 from api.models.PromptResource import PromptResource
 from api.models.Publication import Publication, PublicationBlock
+from api.models.OrgActivity import OrgActivity
 from api.models.PublishReview import PublishReview
 from api.models.Resource import (
     Resource,
