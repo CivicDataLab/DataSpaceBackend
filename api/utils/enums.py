@@ -489,6 +489,13 @@ class ReviewItemType(models.TextChoices):
     CHART_IMAGE = "CHART_IMAGE"
 
 
+class ReviewAction(models.TextChoices):
+    """What a review asks the organisation's admin to do."""
+
+    PUBLISH = "PUBLISH"
+    UNPUBLISH = "UNPUBLISH"
+
+
 class ReviewState(models.TextChoices):
     PENDING = "PENDING"
     APPROVED = "APPROVED"

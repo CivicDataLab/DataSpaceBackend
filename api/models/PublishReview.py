@@ -2,13 +2,14 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
-from api.utils.enums import ReviewItemType, ReviewState
+from api.utils.enums import ReviewAction, ReviewItemType, ReviewState
 
 
 class PublishReview(models.Model):
-    """A request to publish an organisation's item; one row per submission.
+    """A request to publish or unpublish an organisation's item; one row each.
 
-    The item stays a draft while the row is PENDING. Rows are removed with the
+    While the row is PENDING the item stays as it was: a draft for PUBLISH,
+    published for UNPUBLISH. Rows are removed with the
     item (api/signals/publish_review_signals.py).
     """
 
@@ -21,6 +22,11 @@ class PublishReview(models.Model):
     state = models.CharField(
         max_length=20, choices=ReviewState.choices, default=ReviewState.PENDING
     )
+    action = models.CharField(
+        max_length=20, choices=ReviewAction.choices, default=ReviewAction.PUBLISH
+    )
+    # The submitter's reason for unpublishing; ``note`` is the reviewer's
+    request_note = models.TextField(blank=True, default="")
     note = models.TextField(blank=True, default="")
     submitted_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+"
