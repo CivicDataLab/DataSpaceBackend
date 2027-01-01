@@ -572,8 +572,11 @@ EXEMPT = {
     "addResourceChart",
     "addResourceChartImage",
     "createResourceChartImage",
-    # Grants; publishing an organisation item ignores them
+    # A dataset grant: publishing an organisation item ignores it
     "assignDatasetPermission",
+    # Memberships decide who publishes. Only the organisation's admins may call
+    # these (HasOrganizationAdminRole, for the header organisation), checked in
+    # test_publish_review_guards.py
     "assignOrganizationRole",
     "addUserToOrganization",
     "removeUserFromOrganization",

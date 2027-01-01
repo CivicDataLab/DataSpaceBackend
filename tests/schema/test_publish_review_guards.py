@@ -11,8 +11,9 @@ import pytest
 
 from api.schema.schema import schema
 from api.utils.publish_access import LOCKED, NOT_PUBLISHER
-from authorization.models import DatasetPermission
+from authorization.models import DatasetPermission, OrganizationMembership
 from tests import review_kit as kit
+from tests.kit import error_messages
 
 PUBLISHERS = ["admin", "org_owner", "superuser"]
 EDITORS = ["editor", "org_manager"]
@@ -112,6 +113,37 @@ def test_editor_publish_refusal_says_permission(cast: Any, kind: str, who: str) 
 
     assert refused_by_guard(result), (result.errors, result.data)
     assert "permission" in result.errors[0].message
+
+
+@pytest.mark.parametrize("who", ["stranger", "other_admin", "viewer"])
+@pytest.mark.parametrize("action", ["publish", "unpublish"])
+@pytest.mark.parametrize("kind", ["dataset", "use_case", "collaborative"])
+def test_a_refusal_does_not_tell_whether_an_id_exists(
+    cast: Any, kind: str, action: str, who: str
+) -> None:
+    item = kit.make(kind, cast.admin, cast.org, live=action == "unpublish")
+    missing = "00000000-0000-0000-0000-000000000000" if kind == "dataset" else 999999
+
+    def answer(item_id: Any) -> list:
+        mutation = kit.ACTIONS[kind][action].format(id=item_id)
+        result = kit.call(mutation, getattr(cast, who), cast.org)
+        return error_messages(result)
+
+    assert answer(item.pk) == answer(missing) != []
+
+
+@pytest.mark.parametrize("org", ["org", "other_org", None])
+@pytest.mark.parametrize("mutation", ["assignOrganizationRole", "addUserToOrganization"])
+def test_editor_cannot_become_a_publisher(cast: Any, mutation: str, org: Any) -> None:
+    for target in (cast.editor, cast.stranger):
+        role = cast.roles["admin"].pk
+        kit.call(
+            f"{mutation}(input: {{userId: {target.pk}, roleId: {role}}})",
+            cast.editor,
+            org and getattr(cast, org),
+        )
+
+        assert not OrganizationMembership.objects.filter(user=target, role_id=role).exists()
 
 
 # Editing and deleting
