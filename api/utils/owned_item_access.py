@@ -1,10 +1,11 @@
 """Who may see or change a use case or collaborative.
 
 Both are owned by a user and, optionally, an organisation, and are either DRAFT
-or PUBLISHED. Everyone sees a published one. A draft is seen by its owner,
-members of its organisation whose role can view, and superusers. Changing one
-(edit, link, publish, unpublish) needs the owner, a superuser, or a member of
-its organisation whose role can change; deleting needs a role that can delete.
+or PUBLISHED. Everyone sees a published one. A draft is seen by the people who
+may change it: its owner, a superuser, or a member of its organisation whose
+role can change. A view-only member sees the organisation's published items and
+their own drafts. Changing one covers edit, link, publish and unpublish;
+deleting needs a role that can delete.
 """
 
 from typing import Any, Optional
@@ -17,7 +18,7 @@ from authorization.models import OrganizationMembership
 PUBLISHED_STATUSES = {UseCaseStatus.PUBLISHED.value, CollaborativeStatus.PUBLISHED.value}
 
 # Role flag each operation needs from a member of the item's organisation.
-_ROLE_FLAG = {"view": "can_view", "change": "can_change", "delete": "can_delete"}
+_ROLE_FLAG = {"change": "can_change", "delete": "can_delete"}
 
 
 def _role_allows(user: Any, item: Any, operation: str) -> bool:
@@ -41,10 +42,10 @@ def can_manage_item(user: Any, item: Any, operation: str = "change") -> bool:
 
 
 def can_view_item(user: Any, item: Any) -> bool:
-    """Published items for everyone; drafts for owner, viewing org members, superusers."""
+    """Published items for everyone; drafts for those who may change them."""
     if item.status in PUBLISHED_STATUSES:
         return True
-    return can_manage_item(user, item, "view")
+    return can_manage_item(user, item)
 
 
 def find_by_id(model: Any, value: Any) -> Optional[Any]:
@@ -71,11 +72,11 @@ def viewable_items_q(user: Any, prefix: str = "") -> Q:
         return published
     if user.is_superuser:
         return Q()
-    viewing_orgs = OrganizationMembership.objects.filter(user=user, role__can_view=True).values(
+    editing_orgs = OrganizationMembership.objects.filter(user=user, role__can_change=True).values(
         "organization_id"
     )
     return (
         published
         | Q(**{f"{prefix}user": user})
-        | Q(**{f"{prefix}organization_id__in": viewing_orgs})
+        | Q(**{f"{prefix}organization_id__in": editing_orgs})
     )
