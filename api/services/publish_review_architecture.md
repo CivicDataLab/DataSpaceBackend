@@ -1,10 +1,10 @@
-# Publish review: editors submit, organisation admins publish (backend)
+# Publish review: editors ask, organisation admins publish and unpublish (backend)
 
 > Part of feature: **publish review** · sibling: `DataSpaceFrontend` (Submit for review, the Reviews page)
 
 ## Overview
 
-Only an organisation's `admin` and `owner` roles, and superusers, publish and unpublish what the organisation owns: datasets (prompts included), AI models, use cases, collaboratives, publications, events, charts and chart images. Everyone else with edit rights submits the draft for review. Individual items have no review and behave as before.
+Only an organisation's `admin` and `owner` roles, and superusers, publish and unpublish what the organisation owns: datasets (prompts included), AI models, use cases, collaboratives, publications, events, charts and chart images. Everyone else with edit rights submits the draft for review, or asks for a published item to be unpublished. Individual items have no review and behave as before.
 
 Content that was already published before this rule stays published.
 
@@ -33,7 +33,7 @@ The lock is checked in mutation permissions only. `can_change_dataset` and `can_
 
 ## Review states
 
-`PublishReview` (table `publish_review`, migration 0074). The item stays a DRAFT throughout, so public queries and search need no change.
+`PublishReview` (table `publish_review`, migrations 0074 and 0075). `action` is `PUBLISH` or `UNPUBLISH`. While a review is open the item is not touched: a draft stays a draft, a published item stays live (and locked), so public queries and search need no change.
 
 ```
 (none) --submit--> PENDING --approve / admin publishes--> APPROVED
@@ -41,17 +41,20 @@ The lock is checked in mutation permissions only. `can_change_dataset` and `can_
                    PENDING --withdraw------------------> WITHDRAWN
 ```
 
-A new submit after any of the last three is a new row. The database allows one PENDING row per item. `item_id` is text because ids are a mix of UUIDs and integers; there is no foreign key, so `api/signals/publish_review_signals.py` deletes the rows when an item is deleted.
+The same states serve both actions. For `UNPUBLISH`, approving unpublishes and sending back means declined: the item stays live. `requestNote` is the submitter's reason, `note` the reviewer's.
+
+A new submit or request after any of the last three is a new row. The database allows one PENDING row per item. `item_id` is text because ids are a mix of UUIDs and integers; there is no foreign key, so `api/signals/publish_review_signals.py` deletes the rows when an item is deleted.
 
 ## GraphQL
 
 | Operation | Who | Notes |
 |---|---|---|
 | `submitForReview(itemType, itemId)` | edit rights | draft, organisation-owned, passes the publish checks |
-| `withdrawReview(itemType, itemId)` | edit rights | |
-| `approveReview(reviewId)` | publisher | publishes, in one transaction |
+| `requestUnpublish(itemType, itemId, note)` | edit rights | published, organisation-owned; reason required; no publish checks |
+| `withdrawReview(itemType, itemId)` | edit rights | either action |
+| `approveReview(reviewId)` | publisher | publishes or unpublishes, in one transaction |
 | `sendBackReview(reviewId, note)` | publisher | note required |
-| `publishAccess(itemType, itemId)` | may see the draft | `canPublish` and the latest review |
+| `publishAccess(itemType, itemId)` | may see the draft | `canPublish` and the latest review. A declined unpublish request is left out once the item is a draft |
 | `publishReviews(state)` | members who can change | the header organisation; latest review per item, newest first |
 | `canPublishHere` | signed in | for the header organisation; true without one |
 
@@ -63,6 +66,8 @@ Every refusal and failure is a top-level error; permission refusals contain the 
 
 Charts have no publish checks.
 
+`unpublish` in the same file is shared by the direct unpublish mutations and `approveReview`: status to DRAFT (AI models: `isPublic` false), then any pending `UNPUBLISH` request is approved. `updateAiModel` does the same when it takes a published model off publication. Publishing closes only `PUBLISH` reviews, and only a pending `PUBLISH` review on a chart holds its dataset and file.
+
 ## Linking drafts
 
 A use case or collaborative of an organisation takes published items, or drafts of that same organisation: datasets, use cases, publications and events alike. Links it already has are kept. An individual's use case or collaborative links datasets and use cases as before.
@@ -73,7 +78,7 @@ Datasets and use cases linked into an organisation's container must be published
 
 ## Deploy
 
-Run migration 0074. Deploy the backend before the frontend: the frontend build reads the schema. To roll back, roll the frontend back first; the table can stay.
+Run migrations 0074 and 0075. Deploy the backend before the frontend: the frontend build reads the schema. To roll back, roll the frontend back first; the table can stay.
 
 ## Tests
 
@@ -81,3 +86,4 @@ Run migration 0074. Deploy the backend before the frontend: the frontend build r
 - `tests/schema/test_publish_review.py`: the workflow, its queries, publish checks and the transaction.
 - `tests/schema/test_linking_own_drafts.py`: who can link and who can see a linked draft.
 - `tests/schema/test_publish_review_side_paths.py`: model calls, linking datasets and use cases, edits in flight, pending chart data, the review list.
+- `tests/schema/test_unpublish_requests.py`: requesting, deciding and withdrawing an unpublish request, for every type.
