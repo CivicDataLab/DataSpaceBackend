@@ -8,7 +8,7 @@ import pytest
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from api.models import AIModel, AIModelVersion, Dataset, PromptDataset, VersionProvider
-from api.utils.publish_access import LOCKED
+from api.utils.publish_access import CHART_IN_REVIEW, LOCKED
 from api.views.aimodel_execution import call_aimodel, call_aimodel_async
 from authorization.models import OrganizationMembership
 from tests import review_kit as kit
@@ -301,3 +301,62 @@ def test_publishing_during_an_upload_stops_the_next_file(cast: Any) -> None:
 
     assert LOCKED in str(result.errors), (result.errors, result.data)
     assert dataset.resources.count() == 2  # the one it had, and the file before publishing
+
+
+# A chart waiting for review keeps its data
+
+REMOVALS = {
+    "delete_dataset": 'deleteDataset(datasetId: "{dataset}")',
+    "delete_file": 'deleteFileResource(resourceId: "{resource}")',
+    "replace_file": 'updateFileResource(fileResourceInput: {{id: "{resource}", file: $file}})',
+}
+
+
+def _remove(cast: Any, removal: str, chart: Any, who: Any) -> Any:
+    resource = chart.resource
+    document = REMOVALS[removal].format(dataset=resource.dataset_id, resource=resource.pk)
+    if removal != "replace_file":
+        return kit.call(document, who, cast.org)
+    return kit.call(document, who, cast.org, {"file": kit.upload()}, types_="$file: Upload!")
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+def test_the_data_of_a_pending_chart_stays(cast: Any, removal: str) -> None:
+    chart = kit.make("chart", cast.editor, cast.org)
+    kit.set_pending("chart", chart, cast.editor)
+
+    result = _remove(cast, removal, chart, cast.editor)
+
+    assert CHART_IN_REVIEW in str(result.errors), (result.errors, result.data)
+    assert type(chart).objects.filter(pk=chart.pk, resource=chart.resource).exists()
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+def test_a_publisher_may_remove_it(cast: Any, removal: str) -> None:
+    chart = kit.make("chart", cast.editor, cast.org)
+    kit.set_pending("chart", chart, cast.editor)
+
+    result = _remove(cast, removal, chart, cast.admin)
+
+    assert kit.went_through(result), (result.errors, result.data)
+
+
+@pytest.mark.parametrize("removal", REMOVALS)
+def test_a_published_chart_does_not_hold_its_draft_dataset(cast: Any, removal: str) -> None:
+    """Unpublish, edit, resubmit keeps working."""
+    chart = kit.make("chart", cast.editor, cast.org, live=True)
+
+    result = _remove(cast, removal, chart, cast.editor)
+
+    assert kit.went_through(result), (result.errors, result.data)
+
+
+def test_a_pending_chart_image_keeps_its_dataset(cast: Any) -> None:
+    image = kit.make("chart_image", cast.editor, cast.org)
+    kit.set_pending("chart_image", image, cast.editor)
+    document = REMOVALS["delete_dataset"].format(dataset=image.dataset_id)
+
+    result = kit.call(document, cast.editor, cast.org)
+
+    assert CHART_IN_REVIEW in str(result.errors), (result.errors, result.data)
+    assert Dataset.objects.filter(pk=image.dataset_id).exists()
