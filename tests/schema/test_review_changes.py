@@ -702,3 +702,15 @@ def test_every_reviewed_model_is_listed() -> None:
     from api.services.publishing import REVIEW_KINDS
 
     assert {kind.model for kind in REVIEW_KINDS.values()} <= set(review_snapshot.SHOWN)
+
+
+def test_a_collaboratives_new_web_address_is_shown(cast: Any) -> None:
+    item = kit.make("collaborative", cast.editor, cast.org)
+    old = item.slug
+
+    def move() -> None:
+        type(item).objects.filter(pk=item.pk).update(slug="new-address")
+
+    found = resubmitted(cast, "collaborative", item, move)
+
+    assert found["Web address"] == (old, "new-address")
