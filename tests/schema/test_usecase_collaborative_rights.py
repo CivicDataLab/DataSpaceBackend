@@ -258,8 +258,15 @@ def test_others_cannot_change(w, module, name, args, selection, who):
 @pytest.mark.parametrize("module,name,args,selection", MUTATIONS, ids=MUTATION_IDS)
 @pytest.mark.parametrize("who", CAN_CHANGE)
 def test_owner_superuser_and_changing_roles_are_not_refused(w, module, name, args, selection, who):
-    result = mutate(w, w.u[who], name, args, selection, getattr(w, module))
-    assert not refused(result, name), messages(result, name)
+    item = getattr(w, module)
+    result = mutate(w, w.u[who], name, args, selection, item)
+    # Publishing an organisation's item is for its publishers; creating it is not enough.
+    if name.startswith(("publish", "unpublish")) and who in ("creator", "editor"):
+        assert refused(result, name) and result.errors, messages(result, name)
+        item.refresh_from_db()
+        assert item.status == "DRAFT"
+    else:
+        assert not refused(result, name), messages(result, name)
 
 
 @pytest.mark.parametrize("module", ["usecase", "collaborative"])

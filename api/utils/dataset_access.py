@@ -15,6 +15,11 @@ from strawberry.types import Info
 
 from api.models import Dataset
 from api.utils.enums import ChartStatus, DatasetStatus
+from api.utils.publish_access import (
+    is_live_or_pending,
+    require_publisher,
+    require_unlocked,
+)
 from authorization.models import DatasetPermission, OrganizationMembership
 
 logger = structlog.get_logger(__name__)
@@ -153,6 +158,9 @@ class ChangeDatasetPartPermission(BasePermission):
     now and, when it is being moved, the one it goes to); the user needs edit
     rights on all of them. A missing ID is refused the same way, so the answer
     does not reveal whether an ID exists.
+
+    ``targets`` are the things whose published or review state locks the change
+    (api/utils/publish_access.py): the datasets, or for charts the chart itself.
     """
 
     message = "You don't have permission to change this dataset"
@@ -160,6 +168,9 @@ class ChangeDatasetPartPermission(BasePermission):
     def datasets(self, kwargs: Any) -> Optional[list]:
         """The datasets the call touches, or None if any ID does not exist."""
         raise NotImplementedError
+
+    def targets(self, kwargs: Any, datasets: list) -> list:
+        return datasets
 
     def has_permission(self, source: Any, info: Info, **kwargs: Any) -> bool:
         user = getattr(info.context, "user", None)
@@ -171,4 +182,11 @@ class ChangeDatasetPartPermission(BasePermission):
         for dataset in datasets:
             if not can_change_dataset(user, dataset):
                 return log_access_denied(info, user, "not_allowed", dataset)
+        for target in self.targets(kwargs, datasets):
+            require_unlocked(user, target)
+            # A published or pending chart must not be moved into an
+            # organisation the caller does not publish for.
+            if is_live_or_pending(target):
+                for dataset in datasets:
+                    require_publisher(user, dataset)
         return True

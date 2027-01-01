@@ -31,12 +31,12 @@ from api.models import (
 )
 from api.schema.create_in_organization import create_in_organization
 from api.schema.extensions import TrackActivity, TrackModelActivity
+from api.services import publishing
 from api.services.publication_linking import (
     assert_can_manage_links,
     get_linkable_publication,
     published_publications,
 )
-from api.services.publish_requirements import assert_use_case_ready
 from api.types.type_dataset import TypeDataset
 from api.types.type_organization import TypeOrganization
 from api.types.type_usecase import (
@@ -77,6 +77,7 @@ from authorization.permissions import (
     ChangeUseCasePermission,
     CreateUseCasePermission,
     DeleteUseCasePermission,
+    PublishUseCasePermission,
 )
 from authorization.types import TypeUser
 
@@ -721,7 +722,7 @@ class Mutation:
 
     @strawberry_django.mutation(
         handle_django_errors=True,
-        permission_classes=[ChangeUseCasePermission],
+        permission_classes=[PublishUseCasePermission],
         extensions=[
             TrackModelActivity(
                 verb="published",
@@ -743,14 +744,12 @@ class Mutation:
         except UseCase.DoesNotExist:
             raise ValueError(f"Use Case with ID {use_case_id} doesn't exist")
 
-        assert_use_case_ready(use_case)
-        use_case.status = UseCaseStatus.PUBLISHED.value
-        use_case.save()
+        publishing.publish_use_case(use_case, info.context.user)
         return TypeUseCase.from_django(use_case)
 
     @strawberry_django.mutation(
         handle_django_errors=True,
-        permission_classes=[ChangeUseCasePermission],
+        permission_classes=[PublishUseCasePermission],
         extensions=[
             TrackModelActivity(
                 verb="unpublished",

@@ -18,6 +18,7 @@ from api.models import (
 )
 from api.schema.dataset_schema import ChartDataPermission
 from api.schema.extensions import TrackModelActivity
+from api.services import publishing
 from api.types.type_resource_chart import ChartResponse, TypeResourceChart
 from api.types.type_resource_chart_image import TypeResourceChartImage
 from api.utils.dataset_access import (
@@ -28,6 +29,7 @@ from api.utils.dataset_access import (
 from api.utils.enums import AggregateType, ChartStatus, ChartTypes
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import blank_error, too_long_error
+from api.utils.publish_access import require_publisher
 from api.utils.qs_utils import (
     FilterSpec,
     SortSpec,
@@ -210,6 +212,23 @@ class ChangeChartPermission(ChangeDatasetPartPermission):
                     return None
                 found.append(chart.resource.dataset)
         return found
+
+    def targets(self, kwargs: Any, datasets: list) -> list:
+        """The existing chart being changed; a new one locks nothing."""
+        chart_input = kwargs.get("chart_input")
+        chart_id = kwargs.get("chart_id") or getattr(chart_input, "chart_id", None)
+        return list(ResourceChartDetails.objects.filter(id=chart_id)) if chart_id else []
+
+
+class PublishChartPermission(ChangeChartPermission):
+    """Publishing and unpublishing also need the organisation's publisher role."""
+
+    def has_permission(self, source: Any, info: Info, **kwargs: Any) -> bool:
+        if not super().has_permission(source, info, **kwargs):
+            return False
+        for chart in self.targets(kwargs, []):
+            require_publisher(info.context.user, chart)
+        return True
 
 
 @strawberry.input
@@ -532,19 +551,18 @@ class Mutation:
             raise ValueError(f"Resource Chart with ID {chart_id} does not exist.")
 
     @strawberry_django.mutation(
-        handle_django_errors=False, permission_classes=[ChangeChartPermission]
+        handle_django_errors=False, permission_classes=[PublishChartPermission]
     )
     def publish_resource_chart(self, info: Info, chart_id: uuid.UUID) -> bool:
         try:
             chart = ResourceChartDetails.objects.get(id=chart_id)
-            chart.status = ChartStatus.PUBLISHED
-            chart.save()
+            publishing.publish_chart(chart, info.context.user)
             return True
         except ResourceChartDetails.DoesNotExist as e:
             raise ValueError(f"Resource Chart with ID {chart_id} does not exist.")
 
     @strawberry_django.mutation(
-        handle_django_errors=False, permission_classes=[ChangeChartPermission]
+        handle_django_errors=False, permission_classes=[PublishChartPermission]
     )
     def unpublish_resource_chart(self, info: Info, chart_id: uuid.UUID) -> bool:
         try:

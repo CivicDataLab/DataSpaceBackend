@@ -35,13 +35,13 @@ from api.models import (
 from api.models.Collaborative import subdomain_error
 from api.schema.create_in_organization import create_in_organization
 from api.schema.extensions import TrackActivity, TrackModelActivity
+from api.services import publishing
 from api.services.publication_linking import (
     assert_can_manage_links,
     get_linkable_event,
     get_linkable_publication,
     published_publications,
 )
-from api.services.publish_requirements import assert_collaborative_ready
 from api.types.type_collaborative import (
     CollaborativeFilter,
     CollaborativeOrder,
@@ -80,6 +80,7 @@ from authorization.permissions import (
     ChangeCollaborativePermission,
     CreateCollaborativePermission,
     DeleteCollaborativePermission,
+    PublishCollaborativePermission,
 )
 from authorization.types import TypeUser
 
@@ -851,7 +852,7 @@ class Mutation:
 
     @strawberry_django.mutation(
         handle_django_errors=True,
-        permission_classes=[ChangeCollaborativePermission],
+        permission_classes=[PublishCollaborativePermission],
         extensions=[
             TrackModelActivity(
                 verb="published",
@@ -873,14 +874,12 @@ class Mutation:
         except Collaborative.DoesNotExist:
             raise ValueError(f"Collaborative with ID {collaborative_id} doesn't exist")
 
-        assert_collaborative_ready(collaborative)
-        collaborative.status = CollaborativeStatus.PUBLISHED.value
-        collaborative.save()
+        publishing.publish_collaborative(collaborative, info.context.user)
         return TypeCollaborative.from_django(collaborative)
 
     @strawberry_django.mutation(
         handle_django_errors=True,
-        permission_classes=[ChangeCollaborativePermission],
+        permission_classes=[PublishCollaborativePermission],
         extensions=[
             TrackModelActivity(
                 verb="unpublished",
