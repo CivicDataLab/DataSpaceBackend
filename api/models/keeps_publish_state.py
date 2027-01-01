@@ -40,7 +40,7 @@ class KeepsPublishState:
         super().save(*args, **kwargs)  # type: ignore[misc]
         saved = kwargs.get("update_fields")
         if "_read_state" in self.__dict__ and (
-            named is None or set(self.publish_state) <= set(saved)
+            named is None or set(self.publish_state) <= set(saved or ())
         ):
             self._remember_publish_state()
 

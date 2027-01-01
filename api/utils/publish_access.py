@@ -141,7 +141,8 @@ def require_no_pending_chart(user: Any, dataset: Any, resource: Any = None) -> N
     images = ResourceChartImage.objects.filter(dataset=dataset)
     if resource is not None:
         charts, images = charts.filter(resource=resource), images.none()
-    for kind, items in ((ReviewItemType.CHART, charts), (ReviewItemType.CHART_IMAGE, images)):
+    by_kind: list = [(ReviewItemType.CHART, charts), (ReviewItemType.CHART_IMAGE, images)]
+    for kind, items in by_kind:
         ids = [str(pk) for pk in items.values_list("pk", flat=True)]
         if PublishReview.objects.filter(
             item_type=kind, item_id__in=ids, state=ReviewState.PENDING
