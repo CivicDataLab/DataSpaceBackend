@@ -60,6 +60,7 @@ from api.utils.input_checks import (
 from api.utils.organization_access import can_list_organization
 from api.utils.outbound_url import public_url_error
 from api.utils.public_links import parse_public_id
+from api.utils.publish_access import close_pending, require_publisher, require_unlocked
 from api.utils.qs_utils import (
     FilterSpec,
     SortSpec,
@@ -675,6 +676,7 @@ class Mutation:
                     raise DjangoValidationError("You don't have permission to update this model.")
             else:
                 raise DjangoValidationError("You don't have permission to update this model.")
+        require_unlocked(user, model)
 
         was_published = is_published_ai_model(model)
 
@@ -719,7 +721,13 @@ class Mutation:
         if is_published_ai_model(model) and not was_published:
             check_model_credentials(model)
 
+        # Whatever fields were sent: the result must not publish it for a non-publisher
+        if is_published_ai_model(model):
+            require_publisher(user, model)
+
         model.save()
+        if is_published_ai_model(model):
+            close_pending(model, user)
 
         # Handle tags separately
         if input.tags is not None:
@@ -767,6 +775,7 @@ class Mutation:
                     raise DjangoValidationError("You don't have permission to delete this model.")
             else:
                 raise DjangoValidationError("You don't have permission to delete this model.")
+        require_unlocked(user, model)
 
         model.delete()
         return MutationResponse.success_response(True)
@@ -809,6 +818,7 @@ class Mutation:
                 raise DjangoValidationError(
                     "You don't have permission to add endpoints to this model."
                 )
+        require_unlocked(user, model)
 
         if not input.url.strip():
             raise DjangoValidationError("Endpoint URL is required.")
@@ -876,6 +886,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to update this endpoint.")
+        require_unlocked(user, model)
 
         _check_input(blank_error(input.url, endpoint.url, "Endpoint URL"))
         _endpoint_checks(
@@ -952,6 +963,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to delete this endpoint.")
+        require_unlocked(user, model)
 
         endpoint.delete()
         return MutationResponse.success_response(True)
@@ -989,6 +1001,7 @@ class Mutation:
                 raise DjangoValidationError(
                     "You don't have permission to add versions to this model."
                 )
+        require_unlocked(user, model)
 
         label = input.version.strip()
         _check_input(
@@ -1052,6 +1065,7 @@ class Mutation:
                     raise DjangoValidationError("You don't have permission to update this version.")
             else:
                 raise DjangoValidationError("You don't have permission to update this version.")
+        require_unlocked(user, model)
 
         # Update fields
         if input.version is not None:
@@ -1113,6 +1127,7 @@ class Mutation:
                     raise DjangoValidationError("You don't have permission to delete this version.")
             else:
                 raise DjangoValidationError("You don't have permission to delete this version.")
+        require_unlocked(user, model)
 
         version.delete()
         return MutationResponse.success_response(True)
@@ -1148,6 +1163,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to publish this version.")
+        require_unlocked(user, model)
 
         check_version_credentials(version)
 
@@ -1197,6 +1213,7 @@ class Mutation:
                 raise DjangoValidationError(
                     "You don't have permission to add providers to this version."
                 )
+        require_unlocked(user, model)
 
         _clean_provider_tokens(input, input.api_auth_type or "BEARER")
         _provider_checks(input)
@@ -1275,6 +1292,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to update this provider.")
+        require_unlocked(user, model)
 
         _clean_provider_tokens(
             input,
@@ -1390,6 +1408,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to delete this provider.")
+        require_unlocked(user, model)
 
         provider.delete()
         return MutationResponse.success_response(True)
@@ -1425,6 +1444,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to update this provider.")
+        require_unlocked(user, model)
 
         provider.is_primary = True
         provider.save()  # The save method will unset other primaries
