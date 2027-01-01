@@ -39,6 +39,9 @@ NOT_PUBLISHER = (
     "An organisation admin has to do it; submit it for review."
 )
 LOCKED = "You don't have permission to change this while it is published or in review."
+CHART_IN_REVIEW = (
+    "You don't have permission to remove or replace this while its chart is in review."
+)
 
 
 class PublishRefused(GraphQLError):
@@ -124,6 +127,26 @@ def require_unlocked(user: Any, item: Any) -> None:
     """For editing and deleting."""
     if not may_publish(user, item) and is_live_or_pending(item):
         raise PublishRefused(LOCKED)
+
+
+def require_no_pending_chart(user: Any, dataset: Any, resource: Any = None) -> None:
+    """For deleting a dataset, or deleting or replacing one of its files.
+
+    A chart waiting for review keeps the data the reviewer was asked to approve.
+    Chart images belong to the dataset, not to a file.
+    """
+    if may_publish(user, dataset):
+        return
+    charts = ResourceChartDetails.objects.filter(resource__dataset=dataset)
+    images = ResourceChartImage.objects.filter(dataset=dataset)
+    if resource is not None:
+        charts, images = charts.filter(resource=resource), images.none()
+    for kind, items in ((ReviewItemType.CHART, charts), (ReviewItemType.CHART_IMAGE, images)):
+        ids = [str(pk) for pk in items.values_list("pk", flat=True)]
+        if PublishReview.objects.filter(
+            item_type=kind, item_id__in=ids, state=ReviewState.PENDING
+        ).exists():
+            raise PublishRefused(CHART_IN_REVIEW)
 
 
 def close_pending(item: Any, reviewer: Any) -> None:

@@ -66,7 +66,7 @@ from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import choice_error, range_error, too_long_error
 from api.utils.organization_access import can_list_organization
 from api.utils.public_links import parse_public_id
-from api.utils.publish_access import require_unlocked
+from api.utils.publish_access import require_no_pending_chart, require_unlocked
 from api.utils.qs_utils import (
     FilterSpec,
     SortSpec,
@@ -118,6 +118,7 @@ class DeleteDatasetPermission(DatasetPermissionGraphQL):
         dataset = _find_dataset(kwargs.get("dataset_id"), None)
         if dataset:
             require_unlocked(info.context.user, dataset)
+            require_no_pending_chart(info.context.user, dataset)
         return True
 
 
