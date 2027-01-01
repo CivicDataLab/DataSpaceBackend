@@ -3,6 +3,7 @@
 import csv
 import io
 import types
+import zoneinfo
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -304,3 +305,33 @@ def test_csv_records_the_export_after_building_the_file(cast: Any) -> None:
         cast.admin,
     )
     assert row.created_at > datetime.now(timezone.utc) - timedelta(minutes=1)
+
+
+# Chrome still reports India by its old name
+@pytest.mark.parametrize("system_database", [True, False], ids=["system", "tzdata-package"])
+def test_old_timezone_alias(cast: Any, system_database: bool) -> None:
+    add(cast.org, cast.admin, "2026-03-09T18:30:00", item_name="first")
+    add(cast.org, cast.admin, "2026-03-09T18:29:59", item_name="before")
+    # Without a system database (or one that dropped old names) the tzdata package answers
+    zoneinfo.reset_tzpath(None if system_database else [])
+    zoneinfo.ZoneInfo.clear_cache()
+    try:
+        found = names(cast.admin, cast.org, dateFrom="2026-03-10", timezone="Asia/Calcutta")
+        _, rows = exported(cast.admin, cast.org, timezone="Asia/Calcutta")
+    finally:
+        zoneinfo.reset_tzpath()
+        zoneinfo.ZoneInfo.clear_cache()
+
+    assert found == ["first"]
+    assert rows[0][0] == "Time (Asia/Calcutta)" and rows[1][0] == "2026-03-10 00:00:00"
+
+
+def test_member_ids_are_the_organisations_user_ids(cast: Any) -> None:
+    add(cast.org, cast.editor)
+    users = assert_ok(run_graphql("{ userByOrganization { id } }", cast.admin, cast.org))
+    members = assert_ok(run_graphql(MEMBERS, cast.admin, cast.org))
+    (row,) = listed(cast.admin, cast.org)["items"]
+
+    user_ids = {user["id"] for user in users["userByOrganization"]}
+    assert {member["id"] for member in members["organizationActivityMembers"]} == user_ids
+    assert row["memberId"] == str(cast.editor.pk) and row["memberId"] in user_ids
