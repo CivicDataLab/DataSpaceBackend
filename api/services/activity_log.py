@@ -18,7 +18,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from api.models import OrgActivity
+from api.models import Dataset, OrgActivity, Publication, ResourceChartDetails
 from api.utils.enums import ActivityAction, ActivityItemType
 from api.utils.user_privacy import public_display_name
 from authorization.models import OrganizationMembership
@@ -105,14 +105,31 @@ def record(
         logger.exception("org_activity_record_failed", action=action, item_type=item_type)
 
 
-def record_download(
-    organization_id: Optional[int], user: Any, item_type: str, item_id: Any, item_name: str
-) -> None:
-    """A member is named. Anyone else is counted in one unnamed row per item per day."""
-    if not enabled() or organization_id is None:
+def _downloaded(item: Any) -> "tuple[Optional[int], str, Any, str]":
+    """(organisation, item type, item id, name) of a downloaded item."""
+    if isinstance(item, Dataset):
+        return item.organization_id, dataset_item_type(item), item.pk, item.title
+    if isinstance(item, Publication):
+        return item.organization_id, ActivityItemType.PUBLICATION, item.pk, item.title
+    if isinstance(item, ResourceChartDetails):
+        dataset = item.resource.dataset
+        return dataset.organization_id, ActivityItemType.CHART, item.pk, item.name
+    organization_id = item.dataset.organization_id if item.dataset else None
+    return organization_id, ActivityItemType.CHART_IMAGE, item.pk, item.name
+
+
+def record_download(item: Any, user: Any) -> None:
+    """A dataset, chart, chart image or publication file was downloaded.
+
+    A member is named. Anyone else is counted in one unnamed row per item per day.
+    """
+    if not enabled():
         return
     try:
         with transaction.atomic():
+            organization_id, item_type, item_id, name = _downloaded(item)
+            if organization_id is None:
+                return
             if (
                 user
                 and user.is_authenticated
@@ -120,14 +137,7 @@ def record_download(
                     user=user, organization_id=organization_id
                 ).exists()
             ):
-                record(
-                    organization_id,
-                    user,
-                    ActivityAction.DOWNLOAD,
-                    item_type,
-                    item_id,
-                    item_name,
-                )
+                record(organization_id, user, ActivityAction.DOWNLOAD, item_type, item_id, name)
                 return
             now = timezone.now()
             key = dict(
@@ -141,10 +151,10 @@ def record_download(
             # ponytail: two first downloads of a day at once can make two rows
             today = OrgActivity.objects.filter(**key, created_at__date=now.date())
             if not today.update(count=F("count") + 1, created_at=now):
-                OrgActivity.objects.create(**key, item_name=(item_name or "")[:500])
+                OrgActivity.objects.create(**key, item_name=(name or "")[:500])
             _purge_daily()
     except Exception:
-        logger.exception("org_activity_download_failed", item_type=item_type)
+        logger.exception("org_activity_download_failed")
 
 
 def dataset_item_type(dataset: Any) -> str:
