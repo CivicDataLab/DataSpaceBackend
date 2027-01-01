@@ -30,6 +30,7 @@ from api.utils.dataset_access import ChangeDatasetPartPermission, can_view_datas
 from api.utils.file_utils import file_validation
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.id_lookup import require_all
+from api.utils.publish_access import require_unlocked
 
 logger = structlog.get_logger("dataspace.resource_schema")
 
@@ -292,6 +293,9 @@ class Mutation:
             raise ValueError(f"Dataset with ID {dataset_id} does not exist.")
 
         for file in file_resource_input.files:
+            # The dataset may have been published or submitted since the upload began.
+            # ponytail: not a lock; one file can still land while it is being published.
+            require_unlocked(info.context.user, Dataset.objects.get(pk=dataset.pk))
             # A refused file must leave nothing behind: the rows roll back and the
             # stored file is removed (#292).
             file_details = None
