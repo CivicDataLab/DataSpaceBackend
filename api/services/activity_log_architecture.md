@@ -59,7 +59,8 @@ and by `python manage.py purge_org_activity`.
 
 1. Set `ORG_ACTIVITY_LOG_ENABLED=False` and recreate the container. This stops
    writing and reading.
-2. To remove the code: revert the merge.
+2. To remove the code: revert the frontend merge first (its signed-in downloads
+   rely on this backend), then this one.
 3. To drop the table: before reverting, run `python manage.py migrate api 0076`.
 
 Reverting the merge also brings back the 500 that signed-in users got on dataset

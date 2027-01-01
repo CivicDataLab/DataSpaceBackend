@@ -1,15 +1,17 @@
 """Downloads, and the auditor routes members change the organisation through."""
 
+import json
 from datetime import timedelta
 from typing import Any
 from unittest import mock
 
 import pytest
+from django.http import HttpResponseRedirect
 from django.test import Client, RequestFactory
 from django.utils import timezone
 
 from api.models import Dataset, OrgActivity, Resource
-from api.views.download_view import get_chart_image_response, log_chart_download
+from api.views.download_view import _as_link, get_chart_image_response, log_chart_download
 from authorization.models import Role
 from tests import activity_kit
 from tests import review_kit as kit
@@ -174,3 +176,14 @@ def test_auditor_added_and_removed(people: Any) -> None:
         ("MEMBER_ADD", "MEMBER", str(people.stranger.pk)),
         ("MEMBER_REMOVE", "MEMBER", str(people.stranger.pk)),
     ]
+
+
+@pytest.mark.parametrize("query,status", [("", 302), ("?link=1", 200)])
+def test_a_caller_can_ask_for_the_download_link(query: str, status: int) -> None:
+    redirect = HttpResponseRedirect("https://storage.example/file.csv")
+
+    response = _as_link(redirect, RequestFactory().get(f"/{query}"))
+
+    assert response.status_code == status
+    if query:
+        assert json.loads(response.content) == {"url": "https://storage.example/file.csv"}

@@ -138,13 +138,25 @@ def log_chart_download(chart: ResourceChartDetails, request: HttpRequest) -> Non
     activity_log.record_download(chart, getattr(request, "user", None))
 
 
+def _as_link(response: HttpResponseBase, request: HttpRequest) -> HttpResponseBase:
+    """``?link=1`` gets the redirect's target as JSON. A signed-in page has to
+    send its token with a fetch, and a fetch cannot follow the redirect to
+    storage, so it asks for the link and then opens it."""
+    if not request.GET.get("link") or not isinstance(response, HttpResponseRedirect):
+        return response
+    link = JsonResponse({"url": response["Location"]})
+    link["Cache-Control"] = "no-store"
+    return link
+
+
 async def download(request: HttpRequest, type: str, id: uuid.UUID) -> HttpResponseBase:
     """Handle download requests for resources, chart images, and charts."""
     try:
         if type == "resource":
             try:
                 resource = await get_resource(id)
-                return await get_resource_response(resource, request)
+                response = await get_resource_response(resource, request)
+                return _as_link(response, request)
             except Resource.DoesNotExist:
                 return JsonResponse({"error": "Resource not found"}, status=404)
             except Exception as e:

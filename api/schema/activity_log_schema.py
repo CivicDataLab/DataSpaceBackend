@@ -21,7 +21,7 @@ from api.models import OrgActivity, Organization
 from api.services import activity_log
 from api.utils.enums import ActivityAction, ActivityItemType
 from api.utils.publish_access import publishes_for
-from authorization.models import OrganizationMembership
+from authorization.models import OrganizationMembership, User
 
 REFUSED = "You don't have permission to see this organisation's activity."
 PAGE_SIZE = 50
@@ -221,10 +221,8 @@ class Query:
             ).select_related("user")
         }
         current = set(members)
-        former = OrgActivity.objects.filter(
-            organization=organization, actor_id__in=set(stats) - current
-        ).select_related("actor")
-        members.update({row.actor_id: row.actor for row in former})
+        former = User.objects.filter(pk__in=set(stats) - current)
+        members.update({user.pk: user for user in former})
         return sorted(
             (
                 ActivityMember(
