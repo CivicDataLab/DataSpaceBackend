@@ -76,6 +76,7 @@ Every submission and unpublish request stores a copy of the item's content in `P
 - `SHOWN`, `HIDDEN` and `IGNORED` list every field and relation of every model in a copy; a test fails when a new field is in none of them.
 - **Never shown or stored:** AI model endpoint and provider connection settings, headers, request templates, `config`, API keys and tokens (`HIDDEN`). The copy keeps a keyed digest, and a change reads `Hidden` to `Hidden (changed)`. Rotating `SECRET_KEY` makes every digest, including those for ordinary fields, differ once.
 - A change the text cannot show (a file replaced under the same name, formatting only) repeats the text with ` (changed)`.
+- Everything that differs in one dataset file is a single change, `File <name>`, with a `setting: value` line for each, so a new or replaced file is not one change per column.
 - Left out: status, timestamps, counters, slugs (except a collaborative's, which is its public subdomain and is shown), owner, who may edit a dataset, catalogs, imported-source records, the containers an item is linked into, and charts (reviewed on their own). Renaming a linked tag, dataset or person is not a change to the item.
 - A field added to `SHOWN` reads as "added" against older copies.
 

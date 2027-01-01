@@ -268,13 +268,18 @@ def test_dataset_content(cast: Any) -> None:
     assert found["Tags"] == ("review", "water")
     assert found["Geographies"] == ("", "India")
     assert found["Metadata Year"] == ("2020", "2021")
-    assert found["File a.csv: Metadata Unit"] == ("", "km")
-    assert found["File a.csv: Column age: Format"] == ("Integer", "String")
-    assert found["File a.csv: Column age: Description"] == ("", "years")
-    assert found["File a.csv: Preview enabled"] == ("No", "Yes")
-    assert found["File a.csv: Preview: Last entry"] == ("", "5")
-    assert found["File a.csv: Prompt format"][0] == ""
-    assert found["File a.csv: Version v2.0.0: Change description"] == ("", "new columns")
+    before, after = found["File a.csv"]
+    assert "Column age: Format: Integer" in before.split("\n")
+    for line in (
+        "Metadata Unit: km",
+        "Column age: Format: String",
+        "Column age: Description: years",
+        "Preview enabled: Yes",
+        "Preview: Last entry: 5",
+        "Version v2.0.0: Change description: new columns",
+    ):
+        assert line in after.split("\n")
+    assert "Prompt format: " in after and "Prompt format" not in before
     # the same column under a new id is not a change to the access model
     assert not [label for label in found if label.startswith("Access model")]
 
@@ -310,7 +315,7 @@ def test_a_file_replaced_under_the_same_name_and_size(cast: Any) -> None:
     replace(b"a,b\n1,2\n")
     found = resubmitted(cast, "dataset", item, lambda: replace(b"a,b\n3,4\n"))
 
-    before, after = found["File a.csv: File contents"]
+    before, after = found["File a.csv"]
     assert before != after
     assert "resources/" not in before + after
     assert "Size" not in json.dumps(found)
@@ -714,3 +719,23 @@ def test_a_collaboratives_new_web_address_is_shown(cast: Any) -> None:
     found = resubmitted(cast, "collaborative", item, move)
 
     assert found["Web address"] == (old, "new-address")
+
+
+def test_each_new_or_removed_file_is_one_change(cast: Any) -> None:
+    item = kit.make("dataset", cast.editor, cast.org)
+    old = item.resources.first()
+
+    def edit() -> None:
+        new = item.resources.create(name="b: final.csv", type="EXTERNAL")
+        for name in ("a.b.c", "total"):
+            ResourceSchema.objects.create(resource=new, field_name=name, format="STRING")
+        old.delete()
+
+    found = resubmitted(cast, "dataset", item, edit)
+
+    assert sorted(found) == ["File a.csv", "File b: final.csv"]
+    assert found["File a.csv"][0] and not found["File a.csv"][1]
+    before, after = found["File b: final.csv"]
+    assert not before
+    for line in ("Name: b: final.csv", "Column a.b.c: Format: String", "Column total: Format: String"):
+        assert line in after.split("\n")

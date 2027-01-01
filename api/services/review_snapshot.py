@@ -682,10 +682,14 @@ def snapshot(item: Any) -> List[Row]:
 
 
 def changes(before: List[Row], after: List[Row]) -> List[Tuple[str, str, str]]:
-    """(label, before, after) of every row that differs; lists are one entry per line."""
+    """(label, before, after) of every row that differs; lists are one entry per line.
+
+    A dataset file's rows are folded into one change: a new or replaced file has
+    one per setting and column, too many to read as separate changes.
+    """
     old = {row["key"]: row for row in before}
     new = {row["key"]: row for row in after}
-    found: List[Tuple[str, str, str]] = []
+    found: List[Tuple[str, str, str, str]] = []
     for key in list(new) + [key for key in old if key not in new]:
         then, now = old.get(key), new.get(key)
         was = then["entries"] if then else []
@@ -704,5 +708,42 @@ def changes(before: List[Row], after: List[Row]) -> List[Tuple[str, str, str]]:
         text_after = "\n".join(entry["text"] for entry in is_)
         if text_before == text_after:
             text_after += " (changed)"
-        found.append((row["label"], text_before, text_after))
-    return found
+        found.append((key, row["label"], text_before, text_after))
+    return _per_file(found, before + after)
+
+
+def _per_file(
+    found: List[Tuple[str, str, str, str]], rows: List[Row]
+) -> List[Tuple[str, str, str]]:
+    """One change per file, where its first row was, with a ``setting: value`` line each."""
+    # Later rows win, so a renamed file goes by its new name
+    names = {
+        row["key"].split(".", 3)[2]: row["entries"][0]["text"]
+        for row in rows
+        if row["key"].startswith(".resources.") and row["key"].split(".", 3)[3:] == ["name"]
+    }
+    result: List[Tuple[str, str, str]] = []
+    places: Dict[str, int] = {}
+    for key, label, before, after in found:
+        if not key.startswith(".resources."):
+            result.append((label, before, after))
+            continue
+        pk = key.split(".", 3)[2]
+        # Not split on ": ", which a file name may contain
+        title = f"File {names.get(pk, '')}".strip()
+        setting = label[len(title) + 2 :] if label.startswith(f"{title}: ") else label
+        if pk not in places:
+            places[pk] = len(result)
+            result.append((title, "", ""))
+        _, was, is_ = result[places[pk]]
+        result[places[pk]] = (
+            title,
+            _lines_of(was, setting, before),
+            _lines_of(is_, setting, after),
+        )
+    return result
+
+
+def _lines_of(text: str, setting: str, value: str) -> str:
+    """``text`` plus this setting's line; an empty side of a change adds nothing."""
+    return "\n".join(filter(None, [text, f"{setting}: {value}" if value else ""]))
