@@ -127,7 +127,9 @@ def get_chart_image_response(
         basename = default_name
 
     response["Content-Disposition"] = f'attachment; filename="{basename}"'
-    activity_log.record_download(chart_image, getattr(request, "user", None))
+    # The dataset page shows chart images with <img>: looking is not downloading
+    if not request or request.headers.get("Sec-Fetch-Dest") != "image":
+        activity_log.record_download(chart_image, getattr(request, "user", None))
     return response
 
 

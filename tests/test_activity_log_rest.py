@@ -1,6 +1,5 @@
 """Downloads, and the auditor routes members change the organisation through."""
 
-import types
 from datetime import timedelta
 from typing import Any
 from unittest import mock
@@ -9,7 +8,7 @@ import pytest
 from django.test import Client, RequestFactory
 from django.utils import timezone
 
-from api.models import Dataset, OrgActivity, Resource, ResourceFileDetails
+from api.models import Dataset, OrgActivity, Resource
 from api.views.download_view import get_chart_image_response, log_chart_download
 from authorization.models import Role
 from tests import activity_kit
@@ -112,6 +111,31 @@ def test_chart_and_chart_image(people: Any) -> None:
         ("CHART_IMAGE", str(image.pk)),
         ("CHART", str(chart.pk)),
     ]
+
+
+def test_a_chart_image_shown_on_a_page_is_not_a_download(people: Any) -> None:
+    image = kit.make("chart_image", people.admin, people.org)
+    image.image = "charts/a.png"
+    image.save()
+    request = RequestFactory().get("/", HTTP_SEC_FETCH_DEST="image")
+    request.user = people.admin
+
+    with mock.patch("django.db.models.fields.files.FieldFile.open", return_value=iter([b"x"])):
+        get_chart_image_response.func(image, request)
+
+    assert activity_kit.rows() == []
+
+
+def test_metadata_export(people: Any) -> None:
+    dataset = kit._dataset(people.admin, people.org, "PUBLISHED")
+    url = f"/api/datasets/{dataset.pk}/export/"
+
+    assert Client().get(url).status_code == 200
+    assert Client().get(url, {"report": "1"}).status_code == 200  # a preview
+    assert Client().get(url, {"standard": "nope"}).status_code == 400
+
+    (row,) = activity_kit.rows()
+    assert (row.action, row.item_id, row.count) == ("DOWNLOAD", str(dataset.pk), 1)
 
 
 def test_publication_file(people: Any, settings: Any) -> None:
