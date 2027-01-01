@@ -69,6 +69,8 @@ A use case or collaborative of an organisation takes published items, or drafts 
 
 An editor cannot publish before linking, so this is how a draft publication or event gets in. The linked lists show such drafts to that organisation's members only (`api/utils/linked_items.py::shown_with_drafts`). A draft still does not count towards "connect at least one item", so approve the linked publication or event before the collaborative when it is the only thing connected.
 
+Datasets and use cases linked into an organisation's container must be published or that organisation's drafts, unless the person linking publishes for the organisation.
+
 ## Deploy
 
 Run migration 0074. Deploy the backend before the frontend: the frontend build reads the schema. To roll back, roll the frontend back first; the table can stay.

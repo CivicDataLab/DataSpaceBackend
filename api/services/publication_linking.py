@@ -17,6 +17,7 @@ from api.models import Event, Publication
 from api.utils.enums import EventStatus, PublicationStatus
 from api.utils.linked_items import shown_with_drafts
 from api.utils.organization_access import can_list_organization
+from api.utils.publish_access import may_publish
 
 
 def _may_link_draft(item: Any, container: Any, user: Any) -> bool:
@@ -29,11 +30,12 @@ def _may_link_draft(item: Any, container: Any, user: Any) -> bool:
 
 def assert_linkable(items: List[Any], linked: Any, container: Any, user: Any, what: str) -> None:
     """Datasets and use cases going into an organisation's ``container`` are
-    published, or drafts of that organisation. Links it already has are kept.
+    published, or drafts of that organisation. Links it already has are kept,
+    and the organisation's publishers may link any item they can see.
 
     The caller has checked that the user may see each item.
     """
-    if container.organization_id is None:
+    if container.organization_id is None or may_publish(user, container):
         return
     kept = set(linked.values_list("pk", flat=True))
     for item in items:
