@@ -120,13 +120,25 @@ def publish_ai_model(model: AIModel, user: Any) -> None:
 
 
 def unpublish(item: Any, user: Any) -> None:
-    """Back to draft (an AI model: no longer public), closing any request for it."""
+    """Back to draft, closing any request for it. An AI model gets what the
+    dashboard's Unpublish button sends through ``updateAiModel``."""
     if isinstance(item, AIModel):
         item.is_public = False
+        item.is_active = False
+        item.status = AIModelStatus.REGISTERED
     else:
         item.status = "DRAFT"  # the value every type uses
     item.save()
     close_pending(item, user, ReviewAction.UNPUBLISH)
+
+
+def _stale_decline(review: PublishReview, item: Any) -> bool:
+    """A declined request to unpublish says nothing about a draft."""
+    return (
+        review.action == ReviewAction.UNPUBLISH
+        and review.state == ReviewState.CHANGES_REQUESTED
+        and not is_live(item)
+    )
 
 
 def _sees_org_draft(user: Any, item: Any) -> bool:
@@ -233,13 +245,7 @@ def publish_access(user: Any, item_type: str, item_id: Any) -> "tuple[bool, Any,
     kind = REVIEW_KINDS[item_type]
     can_publish = may_publish(user, item) and kind.can_edit(user, item)
     review = reviews_of(item).order_by("-id").first()
-    # A declined request to unpublish says nothing about a draft
-    if (
-        review
-        and review.action == ReviewAction.UNPUBLISH
-        and review.state == ReviewState.CHANGES_REQUESTED
-        and not is_live(item)
-    ):
+    if review and _stale_decline(review, item):
         review = None
     return can_publish, review, item
 
@@ -391,5 +397,7 @@ def organization_reviews(
     return [
         (review, item)
         for review, item in found
-        if item is not None and organization_id_of(item) == organization.id
+        if item is not None
+        and organization_id_of(item) == organization.id
+        and not _stale_decline(review, item)
     ]
