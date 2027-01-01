@@ -18,6 +18,8 @@ from api.types.type_publish_review import (
     ReviewStateEnum,
     TypePublishAccess,
     TypePublishReview,
+    TypeReviewChange,
+    TypeReviewChanges,
 )
 from api.utils.enums import ReviewAction
 from api.utils.publish_access import publishes_for
@@ -56,6 +58,16 @@ class Query:
             info.context.user, info.context.context.get("organization"), state
         )
         return [TypePublishReview.build(review, item) for review, item in reviews]
+
+    @strawberry.field(permission_classes=[IsAuthenticated])
+    def review_changes(self, info: Info, review_id: strawberry.ID) -> TypeReviewChanges:
+        """What changed since the item was last reviewed. Only for whoever can
+        decide this pending review."""
+        baseline_at, found = publishing.review_changes(info.context.user, review_id)
+        return TypeReviewChanges(
+            baseline_at=baseline_at,
+            changes=[TypeReviewChange(label=a, before=b, after=c) for a, b, c in found],
+        )
 
 
 def _record_decision(info: Info, review: Any, item: Any) -> None:

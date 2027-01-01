@@ -10,6 +10,7 @@ Docs: ./publish_review_architecture.md
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -29,7 +30,7 @@ from api.models import (
     ResourceChartImage,
     UseCase,
 )
-from api.services import event_service, publication_service
+from api.services import event_service, publication_service, review_snapshot
 from api.services.publish_requirements import (
     assert_collaborative_ready,
     assert_dataset_ready,
@@ -261,6 +262,7 @@ def _create_review(
                 item_id=str(item.pk),  # never the caller's spelling of the id
                 organization_id=organization_id,
                 submitted_by=user,
+                snapshot=review_snapshot.snapshot(item),
                 **fields,
             )
     except IntegrityError:  # one is already pending, or another got there first
@@ -365,6 +367,29 @@ def send_back_review(user: Any, review_id: Any, note: str) -> "tuple[PublishRevi
     return review, item
 
 
+def review_changes(
+    user: Any, review_id: Any
+) -> "tuple[Optional[datetime], List[tuple[str, str, str]]]":
+    """For a publisher deciding a pending review: (when the item was last reviewed,
+    what has changed since). (None, []) when there is no earlier copy to compare."""
+    with transaction.atomic():  # the shared check locks the row
+        review, item = _pending_for_publisher(user, review_id)
+        baseline = (
+            reviews_of(item)
+            # A chart image can have been another organisation's
+            .filter(id__lt=review.id, organization_id=review.organization_id)
+            .filter(snapshot__isnull=False)
+            .exclude(state=ReviewState.WITHDRAWN)
+            .order_by("-id")
+            .first()
+        )
+        if baseline is None:
+            return None, []
+        return baseline.submitted_at, review_snapshot.changes(
+            baseline.snapshot, review_snapshot.snapshot(item)
+        )
+
+
 def organization_reviews(
     user: Any, organization: Optional[Organization], state: Optional[str] = None
 ) -> "List[tuple[PublishReview, Any]]":
@@ -384,8 +409,10 @@ def organization_reviews(
         .annotate(latest=Max("id"))
         .values("latest")
     )
-    reviews = PublishReview.objects.filter(id__in=latest).select_related(
-        "submitted_by", "reviewed_by"
+    reviews = (
+        PublishReview.objects.filter(id__in=latest)
+        .select_related("submitted_by", "reviewed_by")
+        .defer("snapshot")
     )
     if state is not None:
         reviews = reviews.filter(state=state)
