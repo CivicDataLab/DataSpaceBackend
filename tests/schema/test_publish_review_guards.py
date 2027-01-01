@@ -275,3 +275,11 @@ def test_editor_saves_a_draft_model_as_public(cast: Any) -> None:
 
     assert kit.went_through(result), (result.errors, result.data)
     assert kit.name_of(model) == "new"
+
+
+def test_a_grant_still_publishes_an_individual_dataset(cast: Any) -> None:
+    dataset = kit.make("dataset", cast.stranger, None)
+    DatasetPermission.objects.create(user=cast.viewer, dataset=dataset, role=cast.roles["admin"])
+
+    assert not kit.went_through(kit.act("dataset", "publish", dataset, cast.other_admin))
+    assert kit.went_through(kit.act("dataset", "publish", dataset, cast.viewer))
