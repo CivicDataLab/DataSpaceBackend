@@ -5,7 +5,7 @@ API key and no auth header, and `publishAiModelVersion` published such a version
 model client only adds the auth header when a key is saved, so every call to the model
 went out without credentials and failed with 401.
 
-Fix: `_credentials_error` in `api/schema/aimodel_schema.py` refuses a provider whose auth
+Fix: `credentials_error` in `api/utils/aimodel_credentials.py` refuses a provider whose auth
 type needs a credential and has neither an API key nor a value for the auth header in its
 headers; Basic auth needs `username:password`. Updates are checked on the values the
 provider ends up with, only when they send the auth type, key or headers, so other edits
