@@ -27,7 +27,7 @@ Three rules apply beside the mutations above:
 
 - A chart or chart image waiting for review keeps its data: a non-publisher can't delete the dataset, or delete or replace the file, it reads (`require_no_pending_chart`). A published chart doesn't hold a draft dataset, so unpublish, edit and resubmit still works.
 - `POST /api/aimodels/<id>/call/` and `call-async/` run a model on the provider key. An organisation's model is open to every signed-in user once published; before that only people who may view it (`can_view_ai_model`), whatever `isPublic` says.
-- An edit never writes back the publish state it read (`api/models/keeps_publish_state.py`): `status`, and for AI models also `is_public` and `is_active`. One that started before a publish saves its other fields and leaves the item published. **A new reviewed model needs the mixin.** `createFileResources` checks the lock again before each file. Neither is a row lock, so an edit already in flight can still land on the item just published.
+- An edit never writes back the publish state it read (`api/models/keeps_publish_state.py`): `status`, and for AI models also `is_public` and `is_active`. One that started before a publish saves its other fields and leaves the item published, unless it changes a state field itself (`isPublic` or `isActive` on an AI model): then all three are written as it read them, which can only take the model off publication. **A new reviewed model needs the mixin.** `createFileResources` checks the lock again before each file. Neither is a row lock, so an edit already in flight can still land on the item just published.
 
 The lock is checked in mutation permissions only. `can_change_dataset` and `can_manage_item` also serve draft reads, so it must not move there.
 
