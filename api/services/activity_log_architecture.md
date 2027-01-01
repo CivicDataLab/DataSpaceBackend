@@ -39,6 +39,8 @@ Rules:
 - The same member editing the same item again within 10 minutes updates that row.
 - Downloads by a member are named. Anyone else (including a signed-out browser
   following a plain link) is counted in one unnamed row per item per UTC day.
+  A superuser who is not a member counts as outside. A PDF opened in the viewer
+  is a download; a chart image shown on a page (`Sec-Fetch-Dest: image`) is not.
 - Values, arguments, keys, headers, IP addresses and user agents are never stored.
 - A failure to write is logged (`org_activity_*_failed`) and the action carries on.
 
@@ -59,3 +61,6 @@ and by `python manage.py purge_org_activity`.
    writing and reading.
 2. To remove the code: revert the merge.
 3. To drop the table: before reverting, run `python manage.py migrate api 0076`.
+
+Reverting the merge also brings back the 500 that signed-in users got on dataset
+downloads before this change; keep that fix in `api/views/download_view.py`.

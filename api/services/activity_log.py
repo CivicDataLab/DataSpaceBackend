@@ -100,7 +100,8 @@ def record(
                         set(recent.changed_fields) | set(row.changed_fields)
                     )
             row.save()
-            _purge_daily()
+        # Outside the row's transaction: a failed purge must not undo the row
+        _purge_daily()
     except Exception:
         logger.exception("org_activity_record_failed", action=action, item_type=item_type)
 
@@ -152,7 +153,7 @@ def record_download(item: Any, user: Any) -> None:
             today = OrgActivity.objects.filter(**key, created_at__date=now.date())
             if not today.update(count=F("count") + 1, created_at=now):
                 OrgActivity.objects.create(**key, item_name=(name or "")[:500])
-            _purge_daily()
+        _purge_daily()
     except Exception:
         logger.exception("org_activity_download_failed")
 
