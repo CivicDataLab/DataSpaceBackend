@@ -33,7 +33,6 @@ from api.models import (
     Dataset,
     DatasetMetadata,
     Event,
-    Metadata,
     ModelAPIKey,
     ModelEndpoint,
     PromptDataset,
@@ -54,6 +53,7 @@ from api.models import (
     UseCaseMetadata,
     VersionProvider,
 )
+from api.models.Metadata import BaseMetadata
 from api.models.Resource import compute_sha256
 from api.types.type_publish_review import _name, _title
 from authorization.models import User
@@ -441,8 +441,11 @@ def _lines(parts: Iterable[str]) -> str:
 
 def _html_text(html: str) -> str:
     parser = _Text()
-    parser.feed(html)
-    parser.close()
+    try:
+        parser.feed(html)
+        parser.close()
+    except AssertionError:  # older Pythons raise on a malformed "<![" section
+        return _lines([html])
     return _lines(["".join(parser.parts)])
 
 
@@ -518,8 +521,6 @@ def _linked_name(item: Any) -> Tuple[str, str]:
         return str(item.pk), item.value
     if isinstance(item, SDG):
         return str(item.pk), f"{item.code} {item.name}"
-    if isinstance(item, Metadata):
-        return str(item.pk), item.label
     return str(item.pk), _title(item) or str(item.pk)
 
 
@@ -572,9 +573,7 @@ def _children(obj: Any, field: Any) -> List[Any]:
 
 def _identity(child: Any) -> Tuple[str, str]:
     """(key part that survives a re-save, heading) of a child record."""
-    if isinstance(child, (DatasetMetadata, UseCaseMetadata, CollaborativeMetadata)):
-        return str(child.metadata_item_id), child.metadata_item.label
-    if isinstance(child, ResourceMetadata):
+    if isinstance(child, BaseMetadata):
         return str(child.metadata_item_id), child.metadata_item.label
     if isinstance(child, ResourceSchema):
         return child.field_name, child.field_name

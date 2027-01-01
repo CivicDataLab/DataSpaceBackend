@@ -287,8 +287,8 @@ def test_publishing_again_is_not_a_file_change(cast: Any) -> None:
     ok(approve(sent(cast, "dataset", item), cast.admin, cast.org))
     assert ResourceVersion.objects.count() == 2  # publishing made one
     item.refresh_from_db()
-    ok(approve(ok(request("dataset", item, cast.editor))["id"], cast.admin, cast.org))
-    item.refresh_from_db()
+    # unpublished directly, so the baseline is the copy from before the publish
+    assert kit.went_through(kit.act("dataset", "unpublish", item, cast.admin))
 
     assert seen(cast, sent(cast, "dataset", item))["changes"] == []
 
@@ -405,6 +405,7 @@ def test_linked_items_contributors_and_organisations(cast: Any) -> None:
         linked.title = "renamed"  # not a change to the collaborative
         linked.save()
         item.contributors.add(cast.viewer)
+        item.sdgs.add(kit.SDG.objects.create(code="SDG6", name="Water", slug="sdg6"))
         item.use_cases.add(kit.make("use_case", cast.editor, cast.org, live=True))
         CollaborativeOrganizationRelationship.objects.create(
             collaborative=item, organization=cast.other_org, relationship_type="PARTNER"
@@ -412,7 +413,13 @@ def test_linked_items_contributors_and_organisations(cast: Any) -> None:
 
     found = resubmitted(cast, "collaborative", item, edit)
 
-    assert set(found) == {"Contributors", "Use cases", "Partner and supporting organisations"}
+    assert set(found) == {
+        "Contributors",
+        "SDGs",
+        "Use cases",
+        "Partner and supporting organisations",
+    }
+    assert found["SDGs"] == ("SDG3 Health", "SDG3 Health\nSDG6 Water")
     assert found["Contributors"][1] and "@" not in found["Contributors"][1]
     assert found["Partner and supporting organisations"] == ("", "Other Org (Partner)")
 
@@ -423,6 +430,21 @@ def test_linked_items_contributors_and_organisations(cast: Any) -> None:
     # a removed record still has a name
     assert resubmitted(cast, "collaborative", item, unlink)["Datasets"] == ("renamed", "")
     assert title != "renamed"
+
+
+def test_a_renamed_link_reads_by_its_current_name(cast: Any) -> None:
+    item = kit.make("use_case", cast.editor, cast.org)
+    linked = item.datasets.first()
+    another = kit.make("dataset", cast.editor, cast.org, live=True)
+
+    def edit() -> None:
+        linked.title = "a renamed"
+        linked.save()
+        item.datasets.add(another)
+
+    found = resubmitted(cast, "use_case", item, edit)
+
+    assert found == {"Datasets": ("a renamed", f"a renamed\n{another.title}")}
 
 
 def test_publication_blocks(cast: Any) -> None:
@@ -572,6 +594,22 @@ def test_using_a_model_is_not_a_change(cast: Any) -> None:
         ModelAPIKey.objects.filter(pk=key.pk).update(usage_count=9)
 
     assert resubmitted(cast, "ai_model", model, use) == {}
+
+
+def test_rich_text_as_it_arrives_from_anywhere(monkeypatch: Any) -> None:
+    text = review_snapshot._rich_text
+
+    assert text('<p>a<img src="https://cdn.example/b%20c.png?x=1">d</p>') == "a[image b c.png]d"
+    assert text("<ul><li>one</li><li>two</li></ul>") == "one\ntwo"
+    assert text('{"title": "not a document"}') == '{"title": "not a document"}'
+    assert text("12") == "12"
+    assert review_snapshot._json_lines({"a": None, "b": "", "c": 0}) == ["c: 0"]
+
+    def broken(*args: Any) -> None:
+        raise AssertionError
+
+    monkeypatch.setattr(review_snapshot._Text, "feed", broken)
+    assert text("<![x[ y") == "<![x[ y"
 
 
 # Nothing is missed
