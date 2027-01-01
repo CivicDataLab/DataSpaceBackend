@@ -426,7 +426,11 @@ class _Text(HTMLParser):
 
 
 def _basename(url: str) -> str:
-    return unquote(urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
+    try:
+        path = urlsplit(url).path
+    except ValueError:  # image addresses are whatever the author pasted
+        return ""
+    return unquote(path.rstrip("/").rsplit("/", 1)[-1])
 
 
 def _image(src: str) -> str:
@@ -478,29 +482,39 @@ def _rich_text(value: str) -> str:
     return _lines([str(document.get("subtitle") or "")] + blocks)
 
 
-def _json_lines(value: Any, prefix: str = "") -> List[str]:
+def _json_lines(value: Any, prefix: str = "", nested: bool = False) -> List[str]:
     """JSON as ``path: value`` lines. Chart options hold pickled ResourceSchema rows."""
     if isinstance(value, ResourceSchema):
         value = value.field_name
-    if isinstance(value, dict):
+    if isinstance(value, dict) and value:
         return [
             line
             for key in sorted(value, key=str)
-            for line in _json_lines(value[key], f"{prefix}{key}: ")
+            for line in _json_lines(value[key], f"{prefix}{key}: ", True)
         ]
-    if isinstance(value, (list, tuple)):
-        return [line for item in value for line in _json_lines(item, prefix)]
-    if value is None or value == "":
-        return []
+    if isinstance(value, (list, tuple)) and value:
+        return [line for item in value for line in _json_lines(item, prefix, True)]
+    if value is None or value in ("", [], {}, ()):
+        # An added or removed empty key is a change; an empty field is nothing
+        return [f"{prefix}(empty)"] if nested else []
     return [f"{prefix}{value}"]
 
 
+def _stored(value: Any) -> str:
+    """For digests. A schema reset recreates the rows chart options point at."""
+    return value.field_name if isinstance(value, ResourceSchema) else str(value)
+
+
 def _mark(raw: Any) -> str:
-    text = json.dumps(raw, sort_keys=True, default=str)
+    text = json.dumps(raw, sort_keys=True, default=_stored)
     return salted_hmac("api.review_snapshot", text, algorithm="sha256").hexdigest()
 
 
 def _row(key: str, label: str, entries: List[Dict[str, str]], linked: bool = False) -> Row:
+    for entry in entries:
+        # Decoded JSON can hold what Postgres jsonb refuses: NUL, half a surrogate pair
+        text = entry["text"].replace("\x00", "")
+        entry["text"] = text.encode("utf-8", "replace").decode()
     return {"key": key, "label": label, "linked": linked, "entries": entries}
 
 
@@ -618,8 +632,7 @@ def _field_rows(obj: Any, model: type, name: str, key: str, label: str) -> List[
     if value is None or value == "":
         return []
     if isinstance(field, models.JSONField):
-        lines = _json_lines(value)
-        return _value_row(key, label, "\n".join(lines), lines)
+        return _value_row(key, label, "\n".join(_json_lines(value)), value)
     if field.choices:
         text = str(dict(field.flatchoices).get(value, value))
     elif isinstance(value, bool):

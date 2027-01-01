@@ -603,7 +603,13 @@ def test_rich_text_as_it_arrives_from_anywhere(monkeypatch: Any) -> None:
     assert text("<ul><li>one</li><li>two</li></ul>") == "one\ntwo"
     assert text('{"title": "not a document"}') == '{"title": "not a document"}'
     assert text("12") == "12"
-    assert review_snapshot._json_lines({"a": None, "b": "", "c": 0}) == ["c: 0"]
+    assert review_snapshot._json_lines({"a": None, "b": {}, "c": 0}) == [
+        "a: (empty)",
+        "b: (empty)",
+        "c: 0",
+    ]
+    assert review_snapshot._json_lines({}) == []
+    assert text('<img src="https://[x/y.png">') == "[image]"
 
     def broken(*args: Any) -> None:
         raise AssertionError
@@ -612,7 +618,60 @@ def test_rich_text_as_it_arrives_from_anywhere(monkeypatch: Any) -> None:
     assert text("<![x[ y") == "<![x[ y"
 
 
+def test_any_text_a_summary_can_hold_can_be_submitted(cast: Any) -> None:
+    # Postgres jsonb refuses NUL and lone surrogates; the text column holds them escaped
+    item = kit.make("collaborative", cast.editor, cast.org)
+    item.summary = (
+        '{"version": 1, "blocks": [{"type": "text", "html": "a\\u0000b \\ud800"}, '
+        '{"type": "image", "src": "https://[x/y.png"}]}'
+    )
+    item.save()
+
+    sent(cast, "collaborative", item)
+
+    stored = PublishReview.objects.get().snapshot
+    summary = next(row for row in stored if row["label"] == "Summary")
+    assert summary["entries"][0]["text"] == "ab ?\n[image]"
+
+
+def test_an_added_empty_key_is_a_change(cast: Any) -> None:
+    model = kit.make("ai_model", cast.editor, cast.org)
+    model.input_schema = {"properties": {}}
+    model.save()
+
+    def edit() -> None:
+        model.input_schema = {"properties": {"q": {}}}
+        model.save()
+
+    found = resubmitted(cast, "ai_model", model, edit)
+
+    assert found == {"Input schema": ("properties: (empty)", "properties: q: (empty)")}
+
+
+def test_a_schema_reset_leaves_the_chart_unchanged(cast: Any) -> None:
+    chart = kit.make("chart", cast.editor, cast.org)
+
+    def column() -> ResourceSchema:
+        return ResourceSchema.objects.create(
+            resource=chart.resource, field_name="age", format="STRING"
+        )
+
+    first = column()
+    chart.options = {"x_axis_column": first}
+    chart.save()
+
+    def reset() -> None:
+        first.delete()
+        chart.options = {"x_axis_column": column()}
+        chart.save()
+
+    assert resubmitted(cast, "chart", chart, reset) == {}
+
+
 # Nothing is missed
+
+
+ACTIVITY_STREAM = ("actor_actions", "target_actions", "action_object_actions")
 
 
 def test_every_field_is_shown_hidden_or_ignored() -> None:
@@ -622,9 +681,9 @@ def test_every_field_is_shown_hidden_or_ignored() -> None:
         fields = {
             field.name
             for field in model._meta.get_fields()  # type: ignore[attr-defined]
-            if not field.name.endswith("_actions")  # the activity stream
+            if field.name not in ACTIVITY_STREAM
         }
-        listed = [name for name in [*shown, *hidden, *ignored] if not name.endswith("_actions")]
+        listed = [name for name in [*shown, *hidden, *ignored] if name not in ACTIVITY_STREAM]
 
         assert fields - set(listed) == set(), f"{model.__name__}: add these to a list"
         assert set(listed) - fields == set(), f"{model.__name__}: no such field"
