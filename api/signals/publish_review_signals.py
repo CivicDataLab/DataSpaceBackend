@@ -22,7 +22,7 @@ def remove_reviews(sender: Any, instance: Any, **kwargs: Any) -> None:
 
 
 # Deleting a prompt dataset also sends this for its Dataset parent.
-for model in (
+REVIEWED: tuple = (
     Dataset,
     AIModel,
     UseCase,
@@ -31,5 +31,6 @@ for model in (
     Event,
     ResourceChartDetails,
     ResourceChartImage,
-):
+)
+for model in REVIEWED:
     post_delete.connect(remove_reviews, sender=model, dispatch_uid=f"reviews_{model.__name__}")
