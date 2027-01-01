@@ -84,7 +84,7 @@ def record(
             if action == ActivityAction.EDIT:
                 recent = (
                     OrgActivity.objects.filter(
-                        organization_id=organization_id,
+                        organization=row.organization_id,
                         actor=actor,
                         action=action,
                         item_type=item_type,

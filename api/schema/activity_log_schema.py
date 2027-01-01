@@ -7,7 +7,7 @@ Docs: api/services/activity_log_architecture.md
 import csv
 import io
 from datetime import date, datetime, time, timedelta
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import strawberry
@@ -214,7 +214,7 @@ class Query:
             .values("actor")
             .annotate(last=Max("created_at"), total=Count("id"))
         }
-        members = {
+        members: Dict[Any, Any] = {
             membership.user_id: membership.user
             for membership in OrganizationMembership.objects.filter(
                 organization=organization
