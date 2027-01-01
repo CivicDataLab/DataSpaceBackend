@@ -13,9 +13,9 @@ Fix: `api/utils/owned_item_access.py` holds the rules and the
 apply them to the item named in the arguments (not the organisation header).
 Changing (incl. links, publish, unpublish, dashboards) needs the owner, a
 superuser, or a member of the item's organisation whose role can change;
-deleting needs a role that can delete. Drafts are seen only by the owner,
-members whose role can view, and superusers; for anyone else a draft answers
-like a missing id.
+deleting needs a role that can delete. Drafts are seen only by those who may
+change them: the owner, members whose role can change, and superusers; for
+anyone else, view-only members included, a draft answers like a missing id.
 """
 
 import re
@@ -379,8 +379,9 @@ def test_dashboards_allowed_for_those_who_may_change(w, who):
 
 # --- reads ------------------------------------------------------------------
 
-CAN_SEE_DRAFT = ["creator", "admin", "editor", "viewer", "superuser"]
-CANNOT_SEE_DRAFT = ["outsider", "lone", "anonymous"]
+# The creator holds the viewer role here, so a view-only member still sees their own draft.
+CAN_SEE_DRAFT = ["creator", "admin", "editor", "superuser"]
+CANNOT_SEE_DRAFT = ["viewer", "outsider", "lone", "anonymous"]
 
 
 def reads(w, module, item):
@@ -436,7 +437,7 @@ def linked(w):
 
 @pytest.mark.parametrize("module", ["usecase", "collaborative"])
 @pytest.mark.parametrize("who", CAN_SEE_DRAFT)
-def test_drafts_seen_by_owner_members_and_superusers(linked, module, who):
+def test_drafts_seen_by_those_who_may_change_them(linked, module, who):
     for query, seen in reads(linked, module, getattr(linked, module)):
         result = run(linked.u[who], query)
         assert seen(result), (query, result.errors)
