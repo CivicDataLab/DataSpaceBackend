@@ -209,6 +209,8 @@ SHOWN: Dict[type, Dict[str, str]] = {
         "logo": "Logo",
         "cover_image": "Cover image",
         "website": "Website",
+
+        "slug": "Web address",
         "contact_email": "Contact email",
         "platform_url": "Platform URL",
         "started_on": "Started on",
@@ -365,7 +367,9 @@ IGNORED: Dict[type, Tuple[str, ...]] = {
     + ("collaborative", "usecaseorganizationrelationship"),  # read through "organizations"
     UseCaseMetadata: _ROW + ("usecase", "metadata_item"),
     UseCaseDashboard: _ROW + ("usecase",),
-    Collaborative: _OWNER + ("collaborativeorganizationrelationship",),
+    # Its slug is content: the public subdomain, and editable
+    Collaborative: tuple(name for name in _OWNER if name != "slug")
+    + ("collaborativeorganizationrelationship",),
     CollaborativeMetadata: _ROW + ("collaborative", "metadata_item"),
     Publication: _OWNER + ("download_count", "usecase", "collaborative"),
     PublicationBlock: _ROW
