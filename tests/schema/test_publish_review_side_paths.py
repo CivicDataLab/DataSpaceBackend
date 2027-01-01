@@ -12,6 +12,7 @@ from api.utils.publish_access import CHART_IN_REVIEW, LOCKED
 from api.views.aimodel_execution import call_aimodel, call_aimodel_async
 from authorization.models import OrganizationMembership
 from tests import review_kit as kit
+from tests.kit import run_graphql
 
 
 @pytest.fixture
@@ -360,3 +361,18 @@ def test_a_pending_chart_image_keeps_its_dataset(cast: Any) -> None:
 
     assert CHART_IN_REVIEW in str(result.errors), (result.errors, result.data)
     assert Dataset.objects.filter(pk=image.dataset_id).exists()
+
+
+# The review list follows the item
+
+
+def test_a_moved_item_leaves_the_review_list(cast: Any) -> None:
+    moved = kit.make("dataset", cast.editor, cast.org)
+    kept = kit.make("dataset", cast.editor, cast.org)
+    for item in (moved, kept):
+        kit.set_pending("dataset", item, cast.editor)
+    Dataset.objects.filter(pk=moved.pk).update(organization=cast.other_org)
+
+    result = run_graphql("query { publishReviews { itemId } }", cast.admin, cast.org)
+
+    assert [r["itemId"] for r in result.data["publishReviews"]] == [str(kept.pk)], result.errors

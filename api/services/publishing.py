@@ -334,4 +334,9 @@ def organization_reviews(
     found = [
         (review, find_item(review.item_type, review.item_id)) for review in reviews.order_by("-id")
     ]
-    return [(review, item) for review, item in found if item is not None]
+    # An item moved to another organisation leaves this one's list
+    return [
+        (review, item)
+        for review, item in found
+        if item is not None and organization_id_of(item) == organization.id
+    ]
