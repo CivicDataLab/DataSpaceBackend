@@ -2,6 +2,7 @@ import uuid
 
 from django.db import models
 
+from api.models.keeps_publish_state import KeepsPublishState
 from api.utils.enums import ChartStatus
 
 # Import the Dataset model indirectly to avoid duplicate import error
@@ -9,7 +10,7 @@ from api.utils.file_paths import _chart_image_directory_path
 from api.utils.storage import private_storage
 
 
-class ResourceChartImage(models.Model):
+class ResourceChartImage(KeepsPublishState, models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=50, unique=False, blank=True)
     description = models.CharField(max_length=1000, unique=False, blank=True)

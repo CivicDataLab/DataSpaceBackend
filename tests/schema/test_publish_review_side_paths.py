@@ -7,7 +7,8 @@ from unittest.mock import patch
 import pytest
 from rest_framework.test import APIRequestFactory, force_authenticate
 
-from api.models import AIModelVersion, VersionProvider
+from api.models import AIModel, AIModelVersion, Dataset, PromptDataset, VersionProvider
+from api.utils.publish_access import LOCKED
 from api.views.aimodel_execution import call_aimodel, call_aimodel_async
 from authorization.models import OrganizationMembership
 from tests import review_kit as kit
@@ -165,3 +166,138 @@ def test_an_individual_container_links_as_before(cast: Any, link: str) -> None:
 
     assert kit.went_through(result), (result.errors, result.data)
     assert draft in getattr(container, field).all()
+
+
+# An edit in flight when the item is published does not put it back to draft
+
+# kind -> (something the resolver calls after reading the item, the edit)
+IN_FLIGHT = {
+    "dataset": (
+        "api.schema.dataset_schema._tag_length_error",
+        'updateDataset(updateDatasetInput: {{dataset: "{id}", title: "changed"}})',
+    ),
+    "use_case": (
+        "api.schema.usecase_schema.url_error",
+        'updateUseCase(data: {{id: "{id}", title: "changed", platformUrl: "https://a.org"}})',
+    ),
+    "collaborative": (
+        "api.schema.collaborative_schema.date_order_error",
+        'updateCollaborative(data: {{id: "{id}", title: "changed", startedOn: "2024-01-01"}})',
+    ),
+}
+
+
+def _publish_during(item: Any, target: str) -> Any:
+    def publish(*args: Any, **kwargs: Any) -> None:
+        type(item).objects.filter(pk=item.pk).update(status="PUBLISHED")
+
+    return patch(target, side_effect=publish)
+
+
+@pytest.mark.parametrize("kind", IN_FLIGHT)
+def test_an_edit_in_flight_keeps_the_item_published(cast: Any, kind: str) -> None:
+    item = kit.make(kind, cast.editor, cast.org)
+    target, edit = IN_FLIGHT[kind]
+
+    with _publish_during(item, target):
+        result = kit.call(edit.format(id=item.pk), cast.editor, cast.org)
+
+    assert kit.went_through(result), (result.errors, result.data)
+    assert kit.is_published(item)
+    assert kit.name_of(item) == "changed"
+
+
+@pytest.mark.parametrize("kind", kit.KINDS)
+def test_saving_a_stale_item_keeps_the_new_state(cast: Any, kind: str) -> None:
+    item = kit.make(kind, cast.editor, cast.org)
+    stale = type(item).objects.get(pk=item.pk)
+    assert kit.went_through(kit.act(kind, "publish", item, cast.admin))
+
+    stale.save()
+
+    assert kit.is_published(item)
+    # what signals (search index) and the response see
+    item.refresh_from_db()
+    assert stale.status == item.status
+
+
+@pytest.mark.parametrize("kind", kit.KINDS)
+def test_a_state_change_is_still_saved(cast: Any, kind: str) -> None:
+    item = kit.make(kind, cast.editor, cast.org)
+    loaded = type(item).objects.get(pk=item.pk)
+    field, published, draft = (
+        ("status", "ACTIVE", "REGISTERED")
+        if kind == "ai_model"
+        else ("status", "PUBLISHED", "DRAFT")
+    )
+
+    # Back and forth on one instance: each change is compared with the last save
+    for value in (published, draft, published):
+        setattr(loaded, field, value)
+        loaded.save()
+        item.refresh_from_db()
+        assert item.status == value
+
+    type(item).objects.filter(pk=item.pk).update(status=draft)
+    loaded.refresh_from_db()
+    loaded.save()
+    item.refresh_from_db()
+    assert item.status == draft
+
+
+def test_a_prompt_dataset_keeps_its_state_too(cast: Any) -> None:
+    prompt = PromptDataset.objects.create(title="p", organization=cast.org, user=cast.editor)
+    stale = PromptDataset.objects.get(pk=prompt.pk)
+    Dataset.objects.filter(pk=prompt.pk).update(status="PUBLISHED")
+
+    stale.title = "changed"
+    stale.save()
+
+    stored = Dataset.objects.get(pk=prompt.pk)
+    assert (stored.title, stored.status) == ("changed", "PUBLISHED")
+
+
+def test_saving_a_deleted_item_still_writes_it(cast: Any) -> None:
+    dataset = kit.make("dataset", cast.editor, cast.org)
+    loaded = Dataset.objects.get(pk=dataset.pk)
+    Dataset.objects.filter(pk=dataset.pk).delete()
+
+    loaded.save()
+
+    assert Dataset.objects.filter(pk=dataset.pk).exists()
+
+
+def test_model_state_fields_are_written_together(cast: Any) -> None:
+    """Two saves must not mix into a published model that neither of them set."""
+    model = kit.make("ai_model", cast.editor, cast.org)
+    first = AIModel.objects.get(pk=model.pk)
+    second = AIModel.objects.get(pk=model.pk)
+
+    first.status = "ACTIVE"
+    first.save()
+    second.is_public = second.is_active = True
+    second.save()
+
+    model.refresh_from_db()
+    assert (model.status, model.is_public, model.is_active) == ("REGISTERED", True, True)
+
+
+# Files are not added to a dataset published while they upload
+
+
+def test_publishing_during_an_upload_stops_the_next_file(cast: Any) -> None:
+    dataset = kit.make("dataset", cast.editor, cast.org)
+    target = "api.schema.resource_schema._validate_file_details_and_update_format"
+
+    with _publish_during(dataset, target):
+        result = kit.call(
+            f'createFileResources(fileResourceInput: {{dataset: "{dataset.pk}", '
+            "files: [$first, $second]})",
+            cast.editor,
+            cast.org,
+            {"first": kit.upload(), "second": kit.upload()},
+            types_="$first: Upload!, $second: Upload!",
+        )
+
+    assert LOCKED in str(result.errors), (result.errors, result.data)
+    assert dataset.resources.count() == 2  # the one it had, and the file before publishing
