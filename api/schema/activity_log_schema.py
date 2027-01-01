@@ -17,7 +17,7 @@ from graphql import GraphQLError
 from strawberry.types import Info
 from strawberry_django.pagination import OffsetPaginationInput
 
-from api.models import Organization, OrgActivity
+from api.models import OrgActivity, Organization
 from api.services import activity_log
 from api.utils.enums import ActivityAction, ActivityItemType
 from api.utils.publish_access import publishes_for

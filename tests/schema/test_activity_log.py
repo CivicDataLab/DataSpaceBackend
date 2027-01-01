@@ -260,9 +260,7 @@ def test_other_edits_do_not_merge(cast: Any, difference: str) -> None:
 def test_the_organisation_comes_from_the_item_not_the_header(cast: Any) -> None:
     item = kit.make("use_case", cast.admin, cast.org)
 
-    result = kit.call(
-        f'publishUseCase(useCaseId: "{item.pk}")', cast.superuser, cast.other_org
-    )
+    result = kit.call(f'publishUseCase(useCaseId: "{item.pk}")', cast.superuser, cast.other_org)
 
     assert kit.went_through(result), (result.errors, result.data)
     assert latest().organization_id == cast.org.pk
@@ -357,9 +355,7 @@ def test_each_root_field_is_recorded_on_its_own(cast: Any) -> None:
 
 
 def test_platform_mutations_are_not_recorded(cast: Any) -> None:
-    result = run_graphql(
-        "mutation { updateUser(input: {bio: \"b\"}) { id } }", cast.admin, cast.org
-    )
+    result = run_graphql('mutation { updateUser(input: {bio: "b"}) { id } }', cast.admin, cast.org)
 
     assert not result.errors
     assert activity_kit.rows() == []

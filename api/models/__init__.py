@@ -15,11 +15,11 @@ from api.models.DataSpace import DataSpace
 from api.models.Event import Event
 from api.models.Geography import Geography
 from api.models.Metadata import Metadata
+from api.models.OrgActivity import OrgActivity
 from api.models.Organization import Organization
 from api.models.PromptDataset import PromptDataset
 from api.models.PromptResource import PromptResource
 from api.models.Publication import Publication, PublicationBlock
-from api.models.OrgActivity import OrgActivity
 from api.models.PublishReview import PublishReview
 from api.models.Resource import (
     Resource,

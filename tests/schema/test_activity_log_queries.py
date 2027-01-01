@@ -48,9 +48,7 @@ def add(org: Any, actor: Any, at: str = "2026-03-10T12:00:00", **fields: Any) ->
         **fields,
     }
     when = datetime.fromisoformat(at).replace(tzinfo=timezone.utc)
-    return OrgActivity.objects.create(
-        organization=org, actor=actor, created_at=when, **values
-    )
+    return OrgActivity.objects.create(organization=org, actor=actor, created_at=when, **values)
 
 
 def listed(user: Any, org: Any, **variables: Any) -> Any:

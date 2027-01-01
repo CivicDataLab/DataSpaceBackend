@@ -205,9 +205,7 @@ RULES: Dict[str, Rule] = {
     "addResourceChartImage": Rule(Action.CREATE, ResourceChartImage),
     "createResourceChartImage": Rule(Action.CREATE, ResourceChartImage),
     "updateResourceChartImage": _edit(ResourceChartImage, "input.id"),
-    "publishResourceChartImage": Rule(
-        Action.PUBLISH, ResourceChartImage, "resourceChartImageId"
-    ),
+    "publishResourceChartImage": Rule(Action.PUBLISH, ResourceChartImage, "resourceChartImageId"),
     "unpublishResourceChartImage": Rule(
         Action.UNPUBLISH, ResourceChartImage, "resourceChartImageId"
     ),
@@ -451,9 +449,7 @@ def _review(action: str, info: Any, args: Dict[str, Any]) -> After:
         activity_log.record(*who, action, *what)
         if action == Action.APPROVE:
             # The approver published or unpublished it
-            done = (
-                Action.UNPUBLISH if review.action == ReviewAction.UNPUBLISH else Action.PUBLISH
-            )
+            done = Action.UNPUBLISH if review.action == ReviewAction.UNPUBLISH else Action.PUBLISH
             activity_log.record(*who, done, *what)
 
     return after

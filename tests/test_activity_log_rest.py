@@ -81,9 +81,7 @@ def test_a_download_survives_a_logging_failure(
     assert resource.download_count == 1
 
 
-def test_a_download_survives_an_activity_stream_failure(
-    people: Any, resource: Resource
-) -> None:
+def test_a_download_survives_an_activity_stream_failure(people: Any, resource: Resource) -> None:
     tracker = "api.activities.resource.track_resource_downloaded"
     with mock.patch(tracker, side_effect=RuntimeError("boom")):
         download(resource, people.viewer)

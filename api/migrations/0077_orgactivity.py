@@ -9,29 +9,100 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('api', '0076_publishreview_snapshot'),
+        ("api", "0076_publishreview_snapshot"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 
     operations = [
         migrations.CreateModel(
-            name='OrgActivity',
+            name="OrgActivity",
             fields=[
-                ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('actor_name', models.CharField(max_length=300)),
-                ('action', models.CharField(choices=[('CREATE', 'Create'), ('EDIT', 'Edit'), ('SUBMIT', 'Submit'), ('WITHDRAW', 'Withdraw'), ('APPROVE', 'Approve'), ('SEND_BACK', 'Send Back'), ('PUBLISH', 'Publish'), ('UNPUBLISH', 'Unpublish'), ('UNPUBLISH_REQUEST', 'Unpublish Request'), ('DELETE', 'Delete'), ('DOWNLOAD', 'Download'), ('MEMBER_ADD', 'Member Add'), ('MEMBER_ROLE', 'Member Role'), ('MEMBER_REMOVE', 'Member Remove'), ('EXPORT', 'Export')], max_length=20)),
-                ('item_type', models.CharField(choices=[('DATASET', 'Dataset'), ('PROMPT_DATASET', 'Prompt Dataset'), ('USE_CASE', 'Use Case'), ('COLLABORATIVE', 'Collaborative'), ('PUBLICATION', 'Publication'), ('CHART', 'Chart'), ('CHART_IMAGE', 'Chart Image'), ('EVENT', 'Event'), ('AI_MODEL', 'Ai Model'), ('ORGANIZATION', 'Organization'), ('MEMBER', 'Member'), ('ACTIVITY_LOG', 'Activity Log')], max_length=20)),
-                ('item_id', models.CharField(max_length=36)),
-                ('item_name', models.CharField(blank=True, default='', max_length=500)),
-                ('changed_fields', models.JSONField(blank=True, default=list)),
-                ('count', models.PositiveIntegerField(default=1)),
-                ('created_at', models.DateTimeField(default=django.utils.timezone.now)),
-                ('actor', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to=settings.AUTH_USER_MODEL)),
-                ('organization', models.ForeignKey(null=True, on_delete=django.db.models.deletion.SET_NULL, related_name='+', to='api.organization')),
+                (
+                    "id",
+                    models.BigAutoField(
+                        auto_created=True, primary_key=True, serialize=False, verbose_name="ID"
+                    ),
+                ),
+                ("actor_name", models.CharField(max_length=300)),
+                (
+                    "action",
+                    models.CharField(
+                        choices=[
+                            ("CREATE", "Create"),
+                            ("EDIT", "Edit"),
+                            ("SUBMIT", "Submit"),
+                            ("WITHDRAW", "Withdraw"),
+                            ("APPROVE", "Approve"),
+                            ("SEND_BACK", "Send Back"),
+                            ("PUBLISH", "Publish"),
+                            ("UNPUBLISH", "Unpublish"),
+                            ("UNPUBLISH_REQUEST", "Unpublish Request"),
+                            ("DELETE", "Delete"),
+                            ("DOWNLOAD", "Download"),
+                            ("MEMBER_ADD", "Member Add"),
+                            ("MEMBER_ROLE", "Member Role"),
+                            ("MEMBER_REMOVE", "Member Remove"),
+                            ("EXPORT", "Export"),
+                        ],
+                        max_length=20,
+                    ),
+                ),
+                (
+                    "item_type",
+                    models.CharField(
+                        choices=[
+                            ("DATASET", "Dataset"),
+                            ("PROMPT_DATASET", "Prompt Dataset"),
+                            ("USE_CASE", "Use Case"),
+                            ("COLLABORATIVE", "Collaborative"),
+                            ("PUBLICATION", "Publication"),
+                            ("CHART", "Chart"),
+                            ("CHART_IMAGE", "Chart Image"),
+                            ("EVENT", "Event"),
+                            ("AI_MODEL", "Ai Model"),
+                            ("ORGANIZATION", "Organization"),
+                            ("MEMBER", "Member"),
+                            ("ACTIVITY_LOG", "Activity Log"),
+                        ],
+                        max_length=20,
+                    ),
+                ),
+                ("item_id", models.CharField(max_length=36)),
+                ("item_name", models.CharField(blank=True, default="", max_length=500)),
+                ("changed_fields", models.JSONField(blank=True, default=list)),
+                ("count", models.PositiveIntegerField(default=1)),
+                ("created_at", models.DateTimeField(default=django.utils.timezone.now)),
+                (
+                    "actor",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to=settings.AUTH_USER_MODEL,
+                    ),
+                ),
+                (
+                    "organization",
+                    models.ForeignKey(
+                        null=True,
+                        on_delete=django.db.models.deletion.SET_NULL,
+                        related_name="+",
+                        to="api.organization",
+                    ),
+                ),
             ],
             options={
-                'db_table': 'org_activity',
-                'indexes': [models.Index(fields=['organization', '-created_at'], name='org_activity_org_idx'), models.Index(fields=['organization', 'actor', '-created_at'], name='org_activity_actor_idx'), models.Index(fields=['created_at'], name='org_activity_age_idx')],
+                "db_table": "org_activity",
+                "indexes": [
+                    models.Index(
+                        fields=["organization", "-created_at"], name="org_activity_org_idx"
+                    ),
+                    models.Index(
+                        fields=["organization", "actor", "-created_at"],
+                        name="org_activity_actor_idx",
+                    ),
+                    models.Index(fields=["created_at"], name="org_activity_age_idx"),
+                ],
             },
         ),
     ]
