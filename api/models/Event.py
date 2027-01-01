@@ -3,11 +3,12 @@ from typing import Any
 
 from django.db import models
 
+from api.models.keeps_publish_state import KeepsPublishState
 from api.utils.enums import EventStatus
 from api.utils.public_links import PUBLIC_ID_LENGTH, build_url_slug, save_with_public_id
 
 
-class Event(models.Model):
+class Event(KeepsPublishState, models.Model):
     """A Luma-backed event owned by an organization or an individual user.
 
     Peer to Publication: a UUID entity with a draft/publish status, linked by

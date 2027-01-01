@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from api.models.Organization import Organization
     from authorization.models import User
 
+from api.models.keeps_publish_state import KeepsPublishState
 from api.utils.enums import CollaborativeStatus, OrganizationRelationshipType
 from api.utils.file_paths import _collaborative_cover_path, _collaborative_logo_path
 from api.utils.public_links import (
@@ -74,7 +75,7 @@ def _slug_with_suffix(base: str) -> str:
     return f"{base[:SUBDOMAIN_MAX_LENGTH - 5].rstrip('-')}-{generate_public_id()[:4]}"
 
 
-class Collaborative(models.Model):
+class Collaborative(KeepsPublishState, models.Model):
     id = models.AutoField(primary_key=True)
     title = models.CharField(max_length=200, blank=True, null=True)
     summary = models.TextField(max_length=200_000, blank=True, null=True)

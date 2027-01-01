@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core.validators import URLValidator
 from django.db import models
 
+from api.models.keeps_publish_state import KeepsPublishState
 from api.utils.enums import (
     AIModelFramework,
     AIModelProvider,
@@ -19,11 +20,13 @@ from api.utils.public_links import PUBLIC_ID_LENGTH, build_url_slug, save_with_p
 User = get_user_model()
 
 
-class AIModel(models.Model):
+class AIModel(KeepsPublishState, models.Model):
     """
     Registry for AI models accessed via API.
     Focuses on text-based models (translation, generation, etc.)
     """
+
+    publish_state = ("status", "is_public", "is_active")
 
     # Basic Information
     name = models.CharField(max_length=255, help_text="Model name or identifier")
