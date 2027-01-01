@@ -23,6 +23,12 @@ Creating the item, or a `DatasetPermission` on it, gets round neither.
 - Charts and chart images take their organisation from the dataset and their state from themselves. A published or pending chart cannot be moved to a dataset of an organisation the caller does not publish for.
 - AI models have no publish mutation: "published" is public + active + status ACTIVE or APPROVED. `updateAiModel` refuses a non-publisher any save whose result is published; saving a draft with `isPublic: true` is still allowed.
 
+Three rules apply beside the mutations above:
+
+- A chart or chart image waiting for review keeps its data: a non-publisher can't delete the dataset, or delete or replace the file, it reads (`require_no_pending_chart`). A published chart doesn't hold a draft dataset, so unpublish, edit and resubmit still works.
+- `POST /api/aimodels/<id>/call/` and `call-async/` run a model on the provider key. An organisation's model is open to every signed-in user once published; before that only people who may view it (`can_view_ai_model`), whatever `isPublic` says.
+- An edit never writes back the publish state it read (`api/models/keeps_publish_state.py`): `status`, and for AI models also `is_public` and `is_active`. One that started before a publish saves its other fields and leaves the item published. **A new reviewed model needs the mixin.** `createFileResources` checks the lock again before each file. Neither is a row lock, so an edit already in flight can still land on the item just published.
+
 The lock is checked in mutation permissions only. `can_change_dataset` and `can_manage_item` also serve draft reads, so it must not move there.
 
 ## Review states
@@ -59,7 +65,9 @@ Charts have no publish checks.
 
 ## Linking drafts
 
-An editor cannot publish before linking, so a draft publication or event can be linked into a use case or collaborative of the **same** organisation. The linked lists show such drafts to that organisation's members only (`api/utils/linked_items.py::shown_with_drafts`). A draft still does not count towards "connect at least one item", so approve the linked publication or event before the collaborative when it is the only thing connected.
+A use case or collaborative of an organisation takes published items, or drafts of that same organisation: datasets, use cases, publications and events alike. Links it already has are kept. An individual's use case or collaborative links datasets and use cases as before.
+
+An editor cannot publish before linking, so this is how a draft publication or event gets in. The linked lists show such drafts to that organisation's members only (`api/utils/linked_items.py::shown_with_drafts`). A draft still does not count towards "connect at least one item", so approve the linked publication or event before the collaborative when it is the only thing connected.
 
 ## Deploy
 
@@ -70,3 +78,4 @@ Run migration 0074. Deploy the backend before the frontend: the frontend build r
 - `tests/schema/test_publish_review_guards.py`: every mutation in the schema is listed in `tests/review_kit.py` as guarded or exempt, and each guarded one is refused to an editor on a pending item. Role by type matrix for publish, unpublish, edit and delete. **A new mutation must be added to one of the two lists.**
 - `tests/schema/test_publish_review.py`: the workflow, its queries, publish checks and the transaction.
 - `tests/schema/test_linking_own_drafts.py`: who can link and who can see a linked draft.
+- `tests/schema/test_publish_review_side_paths.py`: model calls, linking datasets and use cases, edits in flight, pending chart data, the review list.

@@ -10,7 +10,7 @@ A collaborative connects four kinds of item: datasets, use cases, publications a
 
 ### How the repos connect
 - The frontend creates the item with its own mutations (`createPublication`, `createEvent`, and so on), then connects it here one at a time with an add mutation.
-- Publications and events must be published before they are connected, except drafts of the collaborative's own organisation (see `../services/publish_review_architecture.md`). Datasets and use cases may be connected as drafts.
+- Publications and events must be published before they are connected, except drafts of the collaborative's own organisation (see `../services/publish_review_architecture.md`). Datasets and use cases may be connected as drafts; into an organisation's collaborative only drafts of that organisation.
 - The public page reads `datasets`, `useCases`, `publications` and `events` from `TypeCollaborative`.
 - The frontend build reads the live schema, so the backend is deployed first and rolled back last (see Rollback).
 
