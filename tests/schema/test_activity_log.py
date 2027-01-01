@@ -81,6 +81,39 @@ def test_create_chart(cast: Any, kind: str) -> None:
     assert actions(organization=cast.org) == [("CREATE", kind.upper())]
 
 
+def test_import(cast: Any) -> None:
+    dataset = kit._dataset(cast.editor, cast.org)
+    importer = "api.schema.platform_import_schema.import_platform_dataset"
+
+    with mock.patch(importer, return_value=dataset):
+        ok(
+            'importPlatformDataset(importInput: {platform: GITHUB, identifier: "a/b"})',
+            cast.editor,
+            cast.org,
+        )
+
+    (row,) = activity_kit.rows()
+    assert (row.action, row.item_type, row.item_id) == ("CREATE", "DATASET", str(dataset.pk))
+
+
+def test_a_dataset_grant_is_an_edit_of_the_dataset(cast: Any) -> None:
+    dataset = kit._dataset(cast.admin, cast.org)
+    grant = (
+        f'assignDatasetPermission(input: {{userId: {cast.viewer.pk}, datasetId: "{dataset.pk}", '
+        f"roleId: {cast.roles['viewer'].pk}}})"
+    )
+
+    result = run_graphql(f"mutation {{ {grant} {{ success }} }}", cast.admin, cast.org)
+
+    assert result.data["assignDatasetPermission"]["success"], result.errors
+    (row,) = activity_kit.rows()
+    assert (row.action, row.item_id, row.changed_fields) == (
+        "EDIT",
+        str(dataset.pk),
+        ["permissions"],
+    )
+
+
 def test_an_individuals_item_is_not_logged(cast: Any) -> None:
     ok("addDataset", cast.stranger, None)
 
