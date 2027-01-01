@@ -40,6 +40,11 @@ from api.utils.aimodel_access import (
     is_published_ai_model,
     published_ai_models,
 )
+from api.utils.aimodel_credentials import (
+    check_model_credentials,
+    check_version_credentials,
+    credentials_error,
+)
 from api.utils.enums import AIModelFramework, HFModelClass
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import (
@@ -422,66 +427,6 @@ def _clean_provider_tokens(input: Any, auth_type: Any) -> None:
             _check_input(whitespace_error(value, label))
 
 
-_AUTH_TYPE_LABELS = {
-    "BEARER": "Bearer token",
-    "API_KEY": "API key",
-    "BASIC": "Basic",
-    "OAUTH2": "OAuth 2.0",
-    "CUSTOM": "Custom header",
-}
-
-
-def _credentials_error(
-    provider: Any,
-    auth_type: Any,
-    api_key: Optional[str],
-    api_headers: Any,
-    auth_header_name: str,
-) -> Optional[str]:
-    """Message when the provider's auth type has no credential to send (#363).
-
-    ModelAPIClient sends the auth header only when a key is saved, so a provider saved
-    without one failed every call with 401. A credential typed straight into the headers
-    under the auth header name is sent as is, so it counts. Hugging Face providers go
-    through ModelHFClient, where the token is optional for public models.
-    """
-    provider = getattr(provider, "value", provider)
-    auth_type = getattr(auth_type, "value", auth_type)
-    if provider == "HUGGINGFACE" or auth_type not in _AUTH_TYPE_LABELS:
-        return None
-    if api_key:
-        if auth_type == "BASIC" and ":" not in api_key:
-            return "Basic authentication needs the API key as username:password."
-        return None
-    if isinstance(api_headers, dict):
-        header = auth_header_name.lower()
-        if any(
-            name.lower() == header and str(value).strip() for name, value in api_headers.items()
-        ):
-            return None
-    return (
-        f"An API key is required for {_AUTH_TYPE_LABELS[auth_type]} authentication. "
-        "Choose No authentication if the model's API needs none."
-    )
-
-
-def _check_version_credentials(version: AIModelVersion) -> None:
-    """Refuse to publish a version whose active providers can't authenticate.
-
-    Providers saved before #363 may have no credentials.
-    """
-    for provider in version.providers.filter(is_active=True):
-        _check_input(
-            _credentials_error(
-                provider.provider,
-                provider.api_auth_type,
-                provider.api_key,
-                provider.api_headers,
-                provider.api_auth_header_name,
-            )
-        )
-
-
 def _visible_ai_models(info: Info, include_public: Optional[bool] = False) -> QuerySet:
     """The AI models a caller may list; `aiModels` and `aiModelsTable` share it."""
     organization = info.context.context.get("organization")
@@ -770,11 +715,9 @@ class Mutation:
         if input.provider is not None:
             model.provider = input.provider
 
-        # This makes the model public; calls then run on its latest version (#363).
+        # This makes the model public (#363).
         if is_published_ai_model(model) and not was_published:
-            version = model.versions.filter(is_latest=True).first() or model.versions.first()
-            if version:
-                _check_version_credentials(version)
+            check_model_credentials(model)
 
         model.save()
 
@@ -1206,7 +1149,7 @@ class Mutation:
             else:
                 raise DjangoValidationError("You don't have permission to publish this version.")
 
-        _check_version_credentials(version)
+        check_version_credentials(version)
 
         from django.utils import timezone
 
@@ -1258,7 +1201,7 @@ class Mutation:
         _clean_provider_tokens(input, input.api_auth_type or "BEARER")
         _provider_checks(input)
         _check_input(
-            _credentials_error(
+            credentials_error(
                 input.provider,
                 input.api_auth_type or "BEARER",
                 input.api_key,
@@ -1352,7 +1295,7 @@ class Mutation:
         # must still take other edits (e.g. being made inactive).
         if any(v is not None for v in (input.api_auth_type, input.api_key, input.api_headers)):
             _check_input(
-                _credentials_error(
+                credentials_error(
                     provider.provider,
                     (
                         input.api_auth_type
