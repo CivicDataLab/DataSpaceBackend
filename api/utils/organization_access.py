@@ -12,7 +12,8 @@ from authorization.models import OrganizationMembership
 
 
 def can_list_organization(user: Any, organization: Any) -> bool:
-    """Whether this user may list an organisation's items, drafts included."""
+    """Whether this user may list an organisation's items. Draft use cases and
+    collaboratives need more: see owned_item_access.py."""
     if not user or not user.is_authenticated:
         return False
     if user.is_superuser:

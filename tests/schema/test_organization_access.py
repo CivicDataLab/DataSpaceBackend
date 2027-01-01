@@ -167,6 +167,9 @@ LISTS = [
     ("event", "{ eventsTable { data { id } } }", ["eventsTable", "data"]),
 ]
 
+# Their drafts are listed only to those who may change them (owned_item_access.py)
+EDITORS_ONLY_DRAFTS = {"usecase", "collaborative"}
+
 
 def listed_ids(result, path):
     assert result.errors is None, result.errors
@@ -179,8 +182,36 @@ def listed_ids(result, path):
 @pytest.mark.parametrize("module,query,path", LISTS)
 @pytest.mark.parametrize("who", ["owner", "admin", "editor", "viewer", "superuser"])
 def test_members_list_the_organisation(w, module, query, path, who):
-    expected = {str(x.id) for x in w.items[module]}
+    draft, published = w.items[module]
+    expected = {str(draft.id), str(published.id)}
+    if who == "viewer" and module in EDITORS_ONLY_DRAFTS:
+        expected = {str(published.id)}
     assert listed_ids(run(user_of(w, who), query, org=w.org), path) == expected
+
+
+@pytest.mark.parametrize(
+    "module,query,path", [row for row in LISTS if row[0] in EDITORS_ONLY_DRAFTS]
+)
+def test_view_only_member_still_lists_their_own_draft(w, module, query, path):
+    draft, published = w.items[module]
+    type(draft).objects.filter(pk=draft.pk).update(user=w.u["viewer"])
+    got = listed_ids(run(w.u["viewer"], query, org=w.org), path)
+    assert got == {str(draft.id), str(published.id)}
+
+
+def test_status_counts_leave_out_drafts_a_view_only_member_cannot_see(w):
+    query = "{ collaborativesTable { totalItemsCount statusCounts { status count } } }"
+
+    def table(who):
+        result = run(w.u[who], query, org=w.org)
+        assert result.errors is None, result.errors
+        rows = result.data["collaborativesTable"]
+        return rows["totalItemsCount"], {
+            r["status"]: r["count"] for r in rows["statusCounts"] if r["count"]
+        }
+
+    assert table("editor") == (2, {"DRAFT": 1, "PUBLISHED": 1})
+    assert table("viewer") == (1, {"PUBLISHED": 1})
 
 
 @pytest.mark.parametrize("module,query,path", LISTS)

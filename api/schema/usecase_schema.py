@@ -64,7 +64,7 @@ from api.utils.linked_items import (
     viewer,
 )
 from api.utils.organization_access import can_list_organization
-from api.utils.owned_item_access import find_visible
+from api.utils.owned_item_access import find_visible, viewable_items_q
 from api.utils.public_links import parse_public_id
 from api.utils.qs_utils import (
     FilterSpec,
@@ -167,7 +167,7 @@ def _visible_use_cases(info: Info, include_public: Optional[bool] = False) -> Qu
     organization = info.context.context.get("organization")
     if organization:
         queryset = (
-            UseCase.objects.filter(organization=organization)
+            UseCase.objects.filter(viewable_items_q(user), organization=organization)
             if can_list_organization(user, organization)
             else UseCase.objects.none()
         )
@@ -527,9 +527,7 @@ class Mutation:
             summary = data.summary.strip()
             max_summary_length = UseCase._meta.get_field("summary").max_length
             if max_summary_length and len(summary) > max_summary_length:
-                raise ValueError(
-                    f"Summary cannot exceed {max_summary_length} characters."
-                )
+                raise ValueError(f"Summary cannot exceed {max_summary_length} characters.")
             usecase.summary = summary
         if data.platform_url is not None:
             url_message = url_error(data.platform_url.strip(), "Platform URL")

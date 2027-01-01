@@ -67,7 +67,7 @@ from api.utils.linked_items import (
     viewer,
 )
 from api.utils.organization_access import can_list_organization
-from api.utils.owned_item_access import can_view_item, find_visible
+from api.utils.owned_item_access import can_view_item, find_visible, viewable_items_q
 from api.utils.public_links import parse_public_id
 from api.utils.qs_utils import (
     FilterSpec,
@@ -166,7 +166,7 @@ def _visible_collaboratives(info: Info, include_public: Optional[bool] = False) 
     organization = info.context.context.get("organization")
     if organization:
         queryset = (
-            Collaborative.objects.filter(organization=organization)
+            Collaborative.objects.filter(viewable_items_q(user), organization=organization)
             if can_list_organization(user, organization)
             else Collaborative.objects.none()
         )
