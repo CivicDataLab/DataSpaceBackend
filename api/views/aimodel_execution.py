@@ -15,6 +15,7 @@ from rest_framework.response import Response
 
 from api.models import AIModel
 from api.services import ModelAPIClient, ModelHFClient
+from api.utils.aimodel_access import can_view_ai_model
 
 
 @api_view(["POST"])
@@ -50,18 +51,13 @@ def call_aimodel(request: Request, model_id: str) -> Response:
         return Response({"error": "Model not found"}, status=status.HTTP_404_NOT_FOUND)
 
     try:
-        # Check if user has access to this model
-        if not model.is_public and model.organization:
-            # Check if user belongs to the organization
-            if hasattr(request.user, "organizations"):
-                user_orgs = request.user.organizations.all()  # type: ignore
-            else:
-                user_orgs = []
-            if model.organization not in user_orgs:
-                return Response(
-                    {"error": "You do not have access to this model"},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+        # An organisation's model is open to everyone only once it is published;
+        # isPublic is set on drafts too
+        if model.organization and not can_view_ai_model(request.user, model):
+            return Response(
+                {"error": "You do not have access to this model"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         input_text = request.data.get("input_text")
         if not input_text:
@@ -162,16 +158,11 @@ def call_aimodel_async(request: Request, model_id: str) -> Response:
 
     try:
         # Check access
-        if not model.is_public and model.organization:
-            if hasattr(request.user, "organizations"):
-                user_orgs = request.user.organizations.all()  # type: ignore
-            else:
-                user_orgs = []
-            if model.organization not in user_orgs:
-                return Response(
-                    {"error": "You do not have access to this model"},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
+        if model.organization and not can_view_ai_model(request.user, model):
+            return Response(
+                {"error": "You do not have access to this model"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         input_text = request.data.get("input_text")
         if not input_text:
