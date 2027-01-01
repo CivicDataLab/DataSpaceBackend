@@ -40,7 +40,7 @@ from api.services.publication_linking import (
     assert_can_manage_links,
     get_linkable_event,
     get_linkable_publication,
-    published_publications,
+    linkable_publications,
 )
 from api.types.type_collaborative import (
     CollaborativeFilter,
@@ -55,13 +55,18 @@ from api.types.type_collaborative_organization import (
 from api.types.type_dataset import TypeDataset
 from api.types.type_organization import TypeOrganization
 from api.types.type_usecase import TypeUseCase
-from api.utils.enums import CollaborativeStatus, OrganizationRelationshipType
+from api.utils.enums import (
+    CollaborativeStatus,
+    OrganizationRelationshipType,
+    PublicationStatus,
+)
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.id_lookup import require_all
 from api.utils.input_checks import date_order_error
 from api.utils.linked_items import (
     find_linkable_dataset,
     hidden_links,
+    shown_with_drafts,
     viewable_datasets,
     viewable_use_cases,
     viewer,
@@ -716,9 +721,6 @@ class Mutation:
         self, info: Info, collaborative_id: str, publication_id: uuid.UUID
     ) -> TypeCollaborative:
         """Link a published resource to a collaborative (only PUBLISHED linkable)."""
-        # Reject a missing or draft resource before touching the link.
-        publication = get_linkable_publication(publication_id)
-
         try:
             collaborative = Collaborative.objects.get(id=collaborative_id)
         except Collaborative.DoesNotExist:
@@ -730,6 +732,7 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
+        publication = get_linkable_publication(publication_id, collaborative, info.context.user)
         collaborative.publications.add(publication)
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
@@ -778,9 +781,16 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
-        # Every id must exist; drafts among them are still left out on purpose.
+        # Every id must exist; drafts that may not be linked here are left out on purpose.
         require_all(Publication.objects.all(), publication_ids, "publication")
-        collaborative.publications.set(published_publications(publication_ids))
+        user = info.context.user
+        visible = shown_with_drafts(
+            Publication.objects, user, collaborative.organization, PublicationStatus.PUBLISHED
+        )
+        collaborative.publications.set(
+            linkable_publications(publication_ids, collaborative, user)
+            + hidden_links(collaborative.publications, visible)
+        )
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
 
@@ -791,8 +801,6 @@ class Mutation:
         self, info: Info, collaborative_id: str, event_id: uuid.UUID
     ) -> TypeCollaborative:
         """Link a published event to a collaborative (only PUBLISHED linkable)."""
-        event = get_linkable_event(event_id)
-
         try:
             collaborative = Collaborative.objects.get(id=collaborative_id)
         except Collaborative.DoesNotExist:
@@ -801,6 +809,7 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
+        event = get_linkable_event(event_id, collaborative, info.context.user)
         collaborative.events.add(event)
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
