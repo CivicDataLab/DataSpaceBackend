@@ -35,7 +35,7 @@ A **Publication** is a new top-level entity, peer to Datasets and AI Models: a c
 GraphQL: `createPublication`, `updatePublication`, `publishPublication`, `unpublishPublication`, `deletePublication` mutations; `getPublication(publicationId)` and `publications(filters, pagination, order, includePublic)` queries. Flow file: `api/schema/publication_schema.py`.
 
 ### Business use case
-Any individual or org account creates a Resource, edits its metadata across subpages, and publishes/unpublishes it with a simple toggle (no moderation). Auditors (role `can_change=False`) can read but not edit/publish.
+Any individual or org account creates a Resource, edits its metadata across subpages, and publishes/unpublishes it with a simple toggle. In an organisation only admins and owners do that; editors submit it for review (`../services/publish_review_architecture.md`). Auditors (role `can_change=False`) can read but not edit/publish.
 
 ### Flow (English)
 - **create:** reject missing/invalid metadata at the boundary → create a DRAFT owned by the org (from the request's organization header) or the user → wire sector/geography tags.
@@ -67,7 +67,7 @@ Permissions (Tier-2, `authorization/permissions.py`): `CreatePublicationPermissi
 **Migrations:** committed in `api/migrations/` (this feature starts at `0047`); a deploy only runs `migrate`. All additions are additive (new tables + new nullable columns + additive M2M join tables), safe on large tables.
 
 ### Security
-Every query is org/user-scoped; anonymous sees only PUBLISHED. Cross-org request outcomes: mutating another org's DRAFT → permission denied (the resolver 404s the draft at read); mutating a PUBLISHED one → permission denied. Auditor (`can_change=False`) → read allowed, edit/publish denied. Publish gated to role **names** admin/editor/owner (mirroring Dataset). Individual resources restricted to their owner. All scoping is centralized in the permission classes — no inline role logic in resolvers.
+Every query is org/user-scoped; anonymous sees only PUBLISHED. Cross-org request outcomes: mutating another org's DRAFT → permission denied (the resolver 404s the draft at read); mutating a PUBLISHED one → permission denied. Auditor (`can_change=False`) → read allowed, edit/publish denied. Publish and unpublish of an organisation's publication need the admin or owner role; an editor submits it for review, and cannot change or delete it while it is published or in review (`../services/publish_review_architecture.md`). Individual resources restricted to their owner. All scoping is centralized in the permission classes — no inline role logic in resolvers.
 The **linked-project fields** (`linkedUsecases` / `linkedCollaboratives` / `linkedCount` on `TypePublication`) are the owner's "linked to N" flag: they're gated to the owner / org member / superuser (`_caller_can_see_links`) **and** filtered to PUBLISHED projects, so a public resource never leaks the title of a private draft project (possibly in another org) that references it.
 
 ### SDK impact
@@ -91,7 +91,7 @@ CRUD; role gating (editor edits, auditor denied edit/publish but reads); publish
 Index-decision (published indexed, draft not); re-index mapping incl. ResourceType/Sector/Geography/Org; signal predicate. Full ES query/filter/pagination behaviour runs against a live cluster (ES is disabled in the deterministic layers).
 
 #### Layer 4 — Linking (`tests/test_publication_linking.py`, which also covers event links)
-Only-published-linkable guard (UC + Collab); stale-link (unpublish/delete hides, re-publish restores); linked-count; IDOR guard (non-owner can't link); the intentional cross-org affordance (org B UC links org A published resource).
+Published-only guard for other organisations' resources (UC + Collab; own drafts: `tests/schema/test_linking_own_drafts.py`); stale-link (unpublish/delete hides, re-publish restores); linked-count; IDOR guard (non-owner can't link); the intentional cross-org affordance (org B UC links org A published resource).
 
 #### Layer 5 — API user journey (`tests/journeys/publications/`)
 `create-blocks-publish` and `link-unpublish-relink` (scripted, on-demand).

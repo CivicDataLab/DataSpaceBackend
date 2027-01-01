@@ -1,0 +1,72 @@
+# Publish review: editors submit, organisation admins publish (backend)
+
+> Part of feature: **publish review** · sibling: `DataSpaceFrontend` (Submit for review, the Reviews page)
+
+## Overview
+
+Only an organisation's `admin` and `owner` roles, and superusers, publish and unpublish what the organisation owns: datasets (prompts included), AI models, use cases, collaboratives, publications, events, charts and chart images. Everyone else with edit rights submits the draft for review. Individual items have no review and behave as before.
+
+Content that was already published before this rule stays published.
+
+## The two rules
+
+Both live in `api/utils/publish_access.py` and are added on top of the older permission classes; they never grant anything.
+
+| Rule | Who it stops | What it stops |
+|---|---|---|
+| Publisher | not admin/owner of the item's organisation | publish, unpublish, approve, send back |
+| Lock | the same people | any edit or delete while the item is published or waiting for review |
+
+Creating the item, or a `DatasetPermission` on it, gets round neither.
+
+- A dataset's files, file versions, access models and metadata follow the dataset's state. Adding a chart to a published or pending dataset is still allowed.
+- Charts and chart images take their organisation from the dataset and their state from themselves. A published or pending chart cannot be moved to a dataset of an organisation the caller does not publish for.
+- AI models have no publish mutation: "published" is public + active + status ACTIVE or APPROVED. `updateAiModel` refuses a non-publisher any save whose result is published; saving a draft with `isPublic: true` is still allowed.
+
+The lock is checked in mutation permissions only. `can_change_dataset` and `can_manage_item` also serve draft reads, so it must not move there.
+
+## Review states
+
+`PublishReview` (table `publish_review`, migration 0074). The item stays a DRAFT throughout, so public queries and search need no change.
+
+```
+(none) --submit--> PENDING --approve / admin publishes--> APPROVED
+                   PENDING --send back (note)----------> CHANGES_REQUESTED
+                   PENDING --withdraw------------------> WITHDRAWN
+```
+
+A new submit after any of the last three is a new row. The database allows one PENDING row per item. `item_id` is text because ids are a mix of UUIDs and integers; there is no foreign key, so `api/signals/publish_review_signals.py` deletes the rows when an item is deleted.
+
+## GraphQL
+
+| Operation | Who | Notes |
+|---|---|---|
+| `submitForReview(itemType, itemId)` | edit rights | draft, organisation-owned, passes the publish checks |
+| `withdrawReview(itemType, itemId)` | edit rights | |
+| `approveReview(reviewId)` | publisher | publishes, in one transaction |
+| `sendBackReview(reviewId, note)` | publisher | note required |
+| `publishAccess(itemType, itemId)` | may see the draft | `canPublish` and the latest review |
+| `publishReviews(state)` | members who can change | the header organisation; latest review per item, newest first |
+| `canPublishHere` | signed in | for the header organisation; true without one |
+
+Every refusal and failure is a top-level error; permission refusals contain the word "permission". `BaseMutation` re-raises `GraphQLError` so that this also holds for mutations that answer with `success`/`errors`.
+
+## One publish path per type
+
+`api/services/publishing.py` has a `publish_*` function per type: publish checks, status, save, close the pending review. The direct publish mutations and `approveReview` both call it. `approveReview` locks the review row, then checks again that the item still belongs to the review's organisation (a chart image can be moved). Approving records the same "published" activity as the direct button.
+
+Charts have no publish checks.
+
+## Linking drafts
+
+An editor cannot publish before linking, so a draft publication or event can be linked into a use case or collaborative of the **same** organisation. The linked lists show such drafts to that organisation's members only (`api/utils/linked_items.py::shown_with_drafts`). A draft still does not count towards "connect at least one item", so approve the linked publication or event before the collaborative when it is the only thing connected.
+
+## Deploy
+
+Run migration 0074. Deploy the backend before the frontend: the frontend build reads the schema. To roll back, roll the frontend back first; the table can stay.
+
+## Tests
+
+- `tests/schema/test_publish_review_guards.py`: every mutation in the schema is listed in `tests/review_kit.py` as guarded or exempt, and each guarded one is refused to an editor on a pending item. Role by type matrix for publish, unpublish, edit and delete. **A new mutation must be added to one of the two lists.**
+- `tests/schema/test_publish_review.py`: the workflow, its queries, publish checks and the transaction.
+- `tests/schema/test_linking_own_drafts.py`: who can link and who can see a linked draft.

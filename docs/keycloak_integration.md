@@ -152,6 +152,14 @@ This creates the following default roles:
 - **editor**: Can view, add, and change but not delete
 - **viewer**: Read-only access
 
+### Publishing
+
+Only the **admin** and **owner** roles (by name), and superusers, publish and
+unpublish what an organisation owns. Editors submit it for review and cannot
+change or delete it while it is published or in review. Items that belong to an
+individual are not reviewed. See
+[publish review](../api/services/publish_review_architecture.md).
+
 ## Token Handling
 
 The system now exclusively supports the standard OAuth method for sending tokens from the frontend:
