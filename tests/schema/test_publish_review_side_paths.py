@@ -126,7 +126,7 @@ def test_a_draft_from_elsewhere_is_not_linked(cast: Any, link: str, owner: str) 
         _link(cast, add, c=container.pk, i=draft.pk),
         _link(cast, replace, c=container.pk, ids=f'"{draft.pk}"'),
     ):
-        assert "Only a published" in str(result.errors or result.data), result.data
+        assert "Only a published" in str(result.errors), (result.errors, result.data)
     assert set(getattr(container, field).all()) == before
 
 
