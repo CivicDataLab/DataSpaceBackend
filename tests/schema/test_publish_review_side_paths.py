@@ -145,6 +145,19 @@ def test_own_drafts_and_any_published_item_are_linked(cast: Any, link: str) -> N
 
 
 @pytest.mark.parametrize("link", LINKS)
+def test_a_publisher_links_their_own_individual_draft(cast: Any, link: str) -> None:
+    container_kind, item_kind, field, add, _replace = LINKS[link]
+    container = kit.make(container_kind, cast.admin, cast.org)
+    draft = kit.make(item_kind, cast.admin, None)
+    getattr(container, field).clear()
+
+    result = kit.call(add.format(c=container.pk, i=draft.pk), cast.admin, cast.org)
+
+    assert kit.went_through(result), (result.errors, result.data)
+    assert set(getattr(container, field).all()) == {draft}
+
+
+@pytest.mark.parametrize("link", LINKS)
 def test_replacing_the_list_keeps_an_existing_link(cast: Any, link: str) -> None:
     container_kind, item_kind, field, _add, replace = LINKS[link]
     container = kit.make(container_kind, cast.editor, cast.org)
