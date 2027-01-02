@@ -13,6 +13,7 @@ from typing import Any, Optional
 import pytest
 
 from api.models import Dataset, Organization
+from api.utils.enums import DatasetStatus
 from authorization.models import DatasetPermission, OrganizationMembership, Role
 from tests.kit import assert_refused, run_graphql
 
@@ -84,6 +85,19 @@ def test_owner_deletes_their_personal_dataset(people: Any, personal_dataset: Dat
 
 def test_superuser_deletes_any_dataset(people: Any, org_dataset: Dataset) -> None:
     assert_deleted(delete(people.superuser, None, org_dataset.id), org_dataset)
+
+
+def test_creator_cannot_delete_their_published_org_dataset(people: Any) -> None:
+    """Delete rights are not enough: a published dataset is locked to non-publishers."""
+    dataset = Dataset.objects.create(
+        title="Live",
+        slug="live",
+        description="d",
+        organization=people.org,
+        user=people.editor,
+        status=DatasetStatus.PUBLISHED.value,
+    )
+    assert_kept(delete(people.editor, people.org, dataset.id), dataset)
 
 
 # --- refused ---------------------------------------------------------------------
