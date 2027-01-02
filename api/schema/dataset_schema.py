@@ -49,6 +49,8 @@ from api.types.type_resource_chart_image import TypeResourceChartImage
 from api.utils.dataset_access import (
     ChangeDatasetPartPermission,
     can_change_dataset,
+    can_delete_dataset,
+    log_access_denied,
     visible_charts_q,
 )
 from api.utils.enums import (
@@ -108,17 +110,27 @@ class ChangeDatasetPermission(DatasetPermissionGraphQL):
         super().__init__(operation="change")
 
 
-class DeleteDatasetPermission(DatasetPermissionGraphQL):
-    def __init__(self) -> None:
-        super().__init__(operation="delete")
+class DeleteDatasetPermission(BasePermission):
+    """Deleting needs delete rights on the dataset named by `dataset_id`.
+
+    The organisation is the dataset's own, never the request header. A missing ID
+    is refused like a forbidden one, so the answer does not reveal whether it exists.
+    """
+
+    message = "You don't have permission to delete this dataset"
 
     def has_permission(self, source: Any, info: Info, **kwargs: Any) -> bool:
-        if not super().has_permission(source, info, **kwargs):
-            return False
-        dataset = _find_dataset(kwargs.get("dataset_id"), None)
-        if dataset:
-            require_unlocked(info.context.user, dataset)
-            require_no_pending_chart(info.context.user, dataset)
+        user = getattr(info.context, "user", None)
+        if not user or not user.is_authenticated:
+            return log_access_denied(info, user, "not_signed_in")
+        dataset_id = kwargs.get("dataset_id")
+        dataset = Dataset.objects.filter(id=dataset_id).first() if dataset_id else None
+        if dataset is None:
+            return log_access_denied(info, user, "target_not_found")
+        if not can_delete_dataset(user, dataset):
+            return log_access_denied(info, user, "not_allowed", dataset)
+        require_unlocked(user, dataset)
+        require_no_pending_chart(user, dataset)
         return True
 
 

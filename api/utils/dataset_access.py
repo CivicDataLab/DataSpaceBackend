@@ -53,6 +53,22 @@ def can_change_dataset(user: Any, dataset: Dataset) -> bool:
     )
 
 
+def can_delete_dataset(user: Any, dataset: Dataset) -> bool:
+    """Its owner, a superuser, or a member of the dataset's own organisation whose role
+    can delete. Per-dataset grants (`DatasetPermission`) don't give delete rights, the
+    same as use cases and collaboratives (`api/utils/owned_item_access.py`)."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser or dataset.user_id == user.id:
+        return True
+    return bool(
+        dataset.organization_id
+        and OrganizationMembership.objects.filter(
+            user=user, organization_id=dataset.organization_id, role__can_delete=True
+        ).exists()
+    )
+
+
 def can_view_dataset(user: Any, dataset: Dataset) -> bool:
     """Published datasets are public; otherwise any one grant is enough."""
     if dataset.status == DatasetStatus.PUBLISHED.value:
