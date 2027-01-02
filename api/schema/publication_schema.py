@@ -22,6 +22,7 @@ from strawberry.types import Info
 
 from api.models import Publication, PublicationBlock, ResourceType
 from api.schema.base_mutation import BaseMutation, MutationResponse
+from api.services import publishing
 from api.services.publication_blocks import (
     add_file_block,
     add_youtube_block,
@@ -32,11 +33,9 @@ from api.services.publication_blocks import (
 )
 from api.services.publication_service import (
     apply_publication_update,
-    assert_ready_to_publish,
     create_publication,
     get_scoped_publications,
     resolve_pagination,
-    set_publication_status,
     validate_draft_inputs,
 )
 from api.types.type_publication import (
@@ -48,7 +47,6 @@ from api.types.type_publication import (
     TypeResourceType,
     publication_license,
 )
-from api.utils.enums import PublicationStatus
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.qs_utils import (
     FilterSpec,
@@ -336,10 +334,9 @@ class Mutation:
         one geography.
         """
         publication = _get_publication_or_raise(publication_id)
-        assert_ready_to_publish(publication)
 
-        # Mark it published — the index signal picks up the visibility change.
-        publication = set_publication_status(publication, PublicationStatus.PUBLISHED)
+        # Checks readiness; the index signal picks up the visibility change.
+        publishing.publish_publication(publication, info.context.user)
         return MutationResponse.success_response(TypePublication.from_django(publication))
 
     @strawberry.mutation
@@ -359,7 +356,7 @@ class Mutation:
         publication = _get_publication_or_raise(publication_id)
 
         # Back to draft; the render-time filters do the hiding, no links change.
-        publication = set_publication_status(publication, PublicationStatus.DRAFT)
+        publishing.unpublish(publication, info.context.user)
         return MutationResponse.success_response(TypePublication.from_django(publication))
 
     @strawberry.mutation
@@ -422,9 +419,7 @@ class Mutation:
         publication = _get_publication_or_raise(publication_id)
 
         # Validate the url + extract its video id, then store the block.
-        block = add_youtube_block(
-            publication, youtube_url, title=title, description=description
-        )
+        block = add_youtube_block(publication, youtube_url, title=title, description=description)
         return MutationResponse.success_response(TypePublicationBlock.from_django(block))
 
     @strawberry.mutation

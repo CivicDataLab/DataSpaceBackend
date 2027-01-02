@@ -1,4 +1,7 @@
-"""Schema definitions for collaboratives."""
+"""Schema definitions for collaboratives.
+
+Docs: ./collaborative_architecture.md
+"""
 
 # mypy: disable-error-code=operator
 
@@ -32,12 +35,14 @@ from api.models import (
 from api.models.Collaborative import subdomain_error
 from api.schema.create_in_organization import create_in_organization
 from api.schema.extensions import TrackActivity, TrackModelActivity
+from api.services import publishing
 from api.services.publication_linking import (
     assert_can_manage_links,
+    assert_linkable,
+    get_linkable_event,
     get_linkable_publication,
-    published_publications,
+    linkable_publications,
 )
-from api.services.publish_requirements import assert_collaborative_ready
 from api.types.type_collaborative import (
     CollaborativeFilter,
     CollaborativeOrder,
@@ -51,19 +56,24 @@ from api.types.type_collaborative_organization import (
 from api.types.type_dataset import TypeDataset
 from api.types.type_organization import TypeOrganization
 from api.types.type_usecase import TypeUseCase
-from api.utils.enums import CollaborativeStatus, OrganizationRelationshipType
+from api.utils.enums import (
+    CollaborativeStatus,
+    OrganizationRelationshipType,
+    PublicationStatus,
+)
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.id_lookup import require_all
 from api.utils.input_checks import date_order_error
 from api.utils.linked_items import (
     find_linkable_dataset,
     hidden_links,
+    shown_with_drafts,
     viewable_datasets,
     viewable_use_cases,
     viewer,
 )
 from api.utils.organization_access import can_list_organization
-from api.utils.owned_item_access import can_view_item, find_visible
+from api.utils.owned_item_access import can_view_item, find_visible, viewable_items_q
 from api.utils.public_links import parse_public_id
 from api.utils.qs_utils import (
     FilterSpec,
@@ -76,6 +86,7 @@ from authorization.permissions import (
     ChangeCollaborativePermission,
     CreateCollaborativePermission,
     DeleteCollaborativePermission,
+    PublishCollaborativePermission,
 )
 from authorization.types import TypeUser
 
@@ -162,7 +173,7 @@ def _visible_collaboratives(info: Info, include_public: Optional[bool] = False) 
     organization = info.context.context.get("organization")
     if organization:
         queryset = (
-            Collaborative.objects.filter(organization=organization)
+            Collaborative.objects.filter(viewable_items_q(user), organization=organization)
             if can_list_organization(user, organization)
             else Collaborative.objects.none()
         )
@@ -542,9 +553,7 @@ class Mutation:
             summary = data.summary.strip()
             max_summary_length = Collaborative._meta.get_field("summary").max_length
             if max_summary_length and len(summary) > max_summary_length:
-                raise ValueError(
-                    f"Summary cannot exceed {max_summary_length} characters."
-                )
+                raise ValueError(f"Summary cannot exceed {max_summary_length} characters.")
             collaborative.summary = summary
         if data.platform_url is not None:
             collaborative.platform_url = data.platform_url.strip()
@@ -609,6 +618,7 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
+        assert_linkable([dataset], collaborative.datasets, collaborative, viewer(info), "dataset")
         collaborative.datasets.add(dataset)
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
@@ -633,6 +643,7 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
+        assert_linkable([usecase], collaborative.use_cases, collaborative, viewer(info), "use case")
         collaborative.use_cases.add(usecase)
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
@@ -702,6 +713,7 @@ class Mutation:
 
         visible = viewable_datasets(viewer(info))
         datasets = require_all(visible, dataset_ids, "dataset")
+        assert_linkable(datasets, collaborative.datasets, collaborative, viewer(info), "dataset")
         collaborative.datasets.set(datasets + hidden_links(collaborative.datasets, visible))
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
@@ -713,9 +725,6 @@ class Mutation:
         self, info: Info, collaborative_id: str, publication_id: uuid.UUID
     ) -> TypeCollaborative:
         """Link a published resource to a collaborative (only PUBLISHED linkable)."""
-        # Reject a missing or draft resource before touching the link.
-        publication = get_linkable_publication(publication_id)
-
         try:
             collaborative = Collaborative.objects.get(id=collaborative_id)
         except Collaborative.DoesNotExist:
@@ -727,6 +736,7 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
+        publication = get_linkable_publication(publication_id, collaborative, info.context.user)
         collaborative.publications.add(publication)
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
@@ -775,9 +785,56 @@ class Mutation:
         if collaborative.status != CollaborativeStatus.DRAFT:
             raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
 
-        # Every id must exist; drafts among them are still left out on purpose.
+        # Every id must exist; drafts that may not be linked here are left out on purpose.
         require_all(Publication.objects.all(), publication_ids, "publication")
-        collaborative.publications.set(published_publications(publication_ids))
+        user = info.context.user
+        visible = shown_with_drafts(
+            Publication.objects, user, collaborative.organization, PublicationStatus.PUBLISHED
+        )
+        collaborative.publications.set(
+            linkable_publications(publication_ids, collaborative, user)
+            + hidden_links(collaborative.publications, visible)
+        )
+        collaborative.save()
+        return TypeCollaborative.from_django(collaborative)
+
+    @strawberry_django.mutation(
+        handle_django_errors=True, permission_classes=[ChangeCollaborativePermission]
+    )
+    def add_event_to_collaborative(
+        self, info: Info, collaborative_id: str, event_id: uuid.UUID
+    ) -> TypeCollaborative:
+        """Link a published event to a collaborative (only PUBLISHED linkable)."""
+        try:
+            collaborative = Collaborative.objects.get(id=collaborative_id)
+        except Collaborative.DoesNotExist:
+            raise ValueError(f"Collaborative with ID {collaborative_id} does not exist.")
+
+        if collaborative.status != CollaborativeStatus.DRAFT:
+            raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
+
+        event = get_linkable_event(event_id, collaborative, info.context.user)
+        collaborative.events.add(event)
+        collaborative.save()
+        return TypeCollaborative.from_django(collaborative)
+
+    @strawberry_django.mutation(
+        handle_django_errors=True, permission_classes=[ChangeCollaborativePermission]
+    )
+    def remove_event_from_collaborative(
+        self, info: Info, collaborative_id: str, event_id: uuid.UUID
+    ) -> TypeCollaborative:
+        """Unlink an event from a collaborative."""
+        try:
+            collaborative = Collaborative.objects.get(id=collaborative_id)
+        except Collaborative.DoesNotExist:
+            raise ValueError(f"Collaborative with ID {collaborative_id} does not exist.")
+
+        if collaborative.status != CollaborativeStatus.DRAFT:
+            raise ValueError(f"Collaborative with ID {collaborative_id} is not in draft status.")
+
+        # By id, so an event unpublished since it was linked can still be removed
+        collaborative.events.remove(event_id)  # type: ignore[arg-type]
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
 
@@ -802,13 +859,14 @@ class Mutation:
 
         visible = viewable_use_cases(viewer(info))
         use_cases = require_all(visible, use_case_ids, "use case")
+        assert_linkable(use_cases, collaborative.use_cases, collaborative, viewer(info), "use case")
         collaborative.use_cases.set(use_cases + hidden_links(collaborative.use_cases, visible))
         collaborative.save()
         return TypeCollaborative.from_django(collaborative)
 
     @strawberry_django.mutation(
         handle_django_errors=True,
-        permission_classes=[ChangeCollaborativePermission],
+        permission_classes=[PublishCollaborativePermission],
         extensions=[
             TrackModelActivity(
                 verb="published",
@@ -830,14 +888,12 @@ class Mutation:
         except Collaborative.DoesNotExist:
             raise ValueError(f"Collaborative with ID {collaborative_id} doesn't exist")
 
-        assert_collaborative_ready(collaborative)
-        collaborative.status = CollaborativeStatus.PUBLISHED.value
-        collaborative.save()
+        publishing.publish_collaborative(collaborative, info.context.user)
         return TypeCollaborative.from_django(collaborative)
 
     @strawberry_django.mutation(
         handle_django_errors=True,
-        permission_classes=[ChangeCollaborativePermission],
+        permission_classes=[PublishCollaborativePermission],
         extensions=[
             TrackModelActivity(
                 verb="unpublished",
@@ -859,8 +915,7 @@ class Mutation:
         except Collaborative.DoesNotExist:
             raise ValueError(f"Collaborative with ID {collaborative_id} doesn't exist")
 
-        collaborative.status = CollaborativeStatus.DRAFT.value
-        collaborative.save()
+        publishing.unpublish(collaborative, info.context.user)
         return TypeCollaborative.from_django(collaborative)
 
     # Add a contributor to a collaborative.

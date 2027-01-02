@@ -474,3 +474,65 @@ class ImportPlatform(models.TextChoices):
     KAGGLE = "KAGGLE"
     HUGGINGFACE = "HUGGINGFACE"
     GITHUB = "GITHUB"
+
+
+class ReviewItemType(models.TextChoices):
+    """What can be reviewed before publishing. A prompt dataset is a DATASET."""
+
+    DATASET = "DATASET"
+    AI_MODEL = "AI_MODEL"
+    USE_CASE = "USE_CASE"
+    COLLABORATIVE = "COLLABORATIVE"
+    PUBLICATION = "PUBLICATION"
+    EVENT = "EVENT"
+    CHART = "CHART"
+    CHART_IMAGE = "CHART_IMAGE"
+
+
+class ReviewAction(models.TextChoices):
+    """What a review asks the organisation's admin to do."""
+
+    PUBLISH = "PUBLISH"
+    UNPUBLISH = "UNPUBLISH"
+
+
+class ReviewState(models.TextChoices):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    CHANGES_REQUESTED = "CHANGES_REQUESTED"
+    WITHDRAWN = "WITHDRAWN"
+
+
+class ActivityAction(models.TextChoices):
+    """What a row of the organisation activity log says was done."""
+
+    CREATE = "CREATE"
+    EDIT = "EDIT"
+    SUBMIT = "SUBMIT"
+    WITHDRAW = "WITHDRAW"
+    APPROVE = "APPROVE"
+    SEND_BACK = "SEND_BACK"
+    PUBLISH = "PUBLISH"
+    UNPUBLISH = "UNPUBLISH"
+    UNPUBLISH_REQUEST = "UNPUBLISH_REQUEST"
+    DELETE = "DELETE"
+    DOWNLOAD = "DOWNLOAD"
+    MEMBER_ADD = "MEMBER_ADD"
+    MEMBER_ROLE = "MEMBER_ROLE"
+    MEMBER_REMOVE = "MEMBER_REMOVE"
+    EXPORT = "EXPORT"
+
+
+class ActivityItemType(models.TextChoices):
+    DATASET = "DATASET"
+    PROMPT_DATASET = "PROMPT_DATASET"
+    USE_CASE = "USE_CASE"
+    COLLABORATIVE = "COLLABORATIVE"
+    PUBLICATION = "PUBLICATION"
+    CHART = "CHART"
+    CHART_IMAGE = "CHART_IMAGE"
+    EVENT = "EVENT"
+    AI_MODEL = "AI_MODEL"
+    ORGANIZATION = "ORGANIZATION"
+    MEMBER = "MEMBER"
+    ACTIVITY_LOG = "ACTIVITY_LOG"

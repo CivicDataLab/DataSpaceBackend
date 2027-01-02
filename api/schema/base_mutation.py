@@ -21,6 +21,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import DataError, IntegrityError
 from django.db.models import Model
+from graphql import GraphQLError
 from strawberry.types import Info
 
 from api.utils.error_handlers import (
@@ -69,9 +70,7 @@ class MutationResponse(Generic[T]):  # type: ignore
         return cls(success=True, data=data)
 
     @classmethod
-    def error_response(
-        cls, error: GraphQLValidationError
-    ) -> "MutationResponse[T]":  # type: ignore
+    def error_response(cls, error: GraphQLValidationError) -> "MutationResponse[T]":  # type: ignore
         return cls(success=False, errors=error)
 
 
@@ -103,9 +102,7 @@ class BaseMutation(Generic[T]):
                 else:
                     message_list = [str(messages)]
 
-                formatted_field_errors.append(
-                    FieldError(field=field, messages=message_list)
-                )
+                formatted_field_errors.append(FieldError(field=field, messages=message_list))
 
         # Handle non-field errors
         if isinstance(non_field_errors, list):
@@ -160,9 +157,7 @@ class BaseMutation(Generic[T]):
                     if permission_classes:
                         for permission_class in permission_classes:
                             permission = permission_class()
-                            if not permission.has_permission(
-                                info.context.user, info, **kwargs
-                            ):
+                            if not permission.has_permission(info.context.user, info, **kwargs):
                                 raise PermissionDenied(
                                     permission.message
                                     or f"Permission denied: {permission_class.__name__}"
@@ -184,9 +179,7 @@ class BaseMutation(Generic[T]):
                             data_getter = get_data if get_data else lambda x, **k: {}
                             try:
                                 action_data = (
-                                    data_getter(result.data, **kwargs)
-                                    if result.data
-                                    else {}
+                                    data_getter(result.data, **kwargs) if result.data else {}
                                 )
                             except Exception:
                                 action_data = {}
@@ -215,6 +208,10 @@ class BaseMutation(Generic[T]):
                     else:
                         return MutationResponse.success_response(result)  # type: ignore
 
+                except GraphQLError:
+                    # Meant to be a top-level error, not `success: false`
+                    # (e.g. PublishRefused)
+                    raise
                 except (DataError, IntegrityError) as e:
                     error_data = (
                         format_data_error(e)
@@ -231,9 +228,7 @@ class BaseMutation(Generic[T]):
                     elif isinstance(e, DjangoValidationError):
                         # Format validation errors with field names
                         error_data = format_validation_error(e)
-                        errors = BaseMutation.format_errors(
-                            convert_error_dict(error_data)
-                        )
+                        errors = BaseMutation.format_errors(convert_error_dict(error_data))
                     else:
                         errors = GraphQLValidationError.from_message(str(e))
                     return MutationResponse.error_response(errors)

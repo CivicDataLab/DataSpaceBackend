@@ -8,5 +8,6 @@ from api.signals import (
     event_signals,
     media_signals,
     publication_signals,
+    publish_review_signals,
     usecase_signals,
 )

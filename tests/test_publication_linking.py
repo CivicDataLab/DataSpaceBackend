@@ -1,4 +1,5 @@
-"""Layer 3/4 tests for linking published Resources into Use Cases / Collaboratives.
+"""Layer 3/4 tests for linking published Resources into Use Cases / Collaboratives,
+and published Events into Collaboratives.
 
 Covers the only-PUBLISHED-is-linkable guard, the render-time published-only
 filter (stale links vanish on unpublish/delete and reappear on re-publish), the
@@ -6,15 +7,18 @@ owner's linked-count flag, and the one intentional cross-org affordance.
 """
 
 import types
+import uuid
 from datetime import date
+from unittest.mock import patch
 
 import pytest
+from django.contrib.auth.models import AnonymousUser
 
-from api.models import Collaborative, Publication, ResourceType, UseCase
+from api.models import Collaborative, Event, Publication, ResourceType, UseCase
 from api.models.Organization import Organization
 from api.schema.schema import schema
-from api.utils.enums import PublicationStatus
-from authorization.models import User
+from api.utils.enums import CollaborativeStatus, EventStatus, PublicationStatus
+from authorization.models import OrganizationMembership, Role, User
 
 
 @pytest.fixture
@@ -198,3 +202,168 @@ class TestLinkedCountAndCrossOrg:
         run(ADD_TO_UC, owner_b, {"ucId": str(uc_b.id), "pubId": str(pub.id)})
 
         assert uc_b.publications.filter(id=pub.id).exists()
+
+
+# --------------------------------------------------------------------------- #
+# Events in collaboratives
+# --------------------------------------------------------------------------- #
+ADD_EVENT = """
+mutation($cId: String!, $eId: UUID!) {
+  addEventToCollaborative(collaborativeId: $cId, eventId: $eId) {
+    ... on TypeCollaborative { id events { id } }
+    ... on OperationInfo { messages { message } }
+  }
+}
+"""
+
+REMOVE_EVENT = """
+mutation($cId: String!, $eId: UUID!) {
+  removeEventFromCollaborative(collaborativeId: $cId, eventId: $eId) {
+    ... on TypeCollaborative { id events { id } }
+    ... on OperationInfo { messages { message } }
+  }
+}
+"""
+
+COLLAB_EVENTS = "query($cId: ID!) { collaborative(pk: $cId) { events { id } } }"
+
+
+@pytest.fixture
+def _no_luma_requests():
+    """Saving a published event builds its search document, which asks Luma for the cover."""
+    with patch("search.documents.event_document.fetch_luma_cover", return_value=None):
+        yield
+
+
+def _event(user, status=EventStatus.PUBLISHED, org=None, name="Meetup"):
+    return Event.objects.create(name=name, user=user, status=status, organization=org)
+
+
+def _error(result):
+    assert result.errors is not None and len(result.errors) == 1, result
+    return result.errors[0].message
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("_no_luma_requests")
+class TestEventLinks:
+    def _change(self, mutation, user, collab, event_id):
+        return run(mutation, user, {"cId": str(collab.id), "eId": str(event_id)})
+
+    def test_published_event_links_and_is_returned(self, user):
+        collab = _collaborative(user)
+        event = _event(user)
+
+        result = self._change(ADD_EVENT, user, collab, event.id)
+
+        assert result.errors is None, result.errors
+        assert result.data["addEventToCollaborative"] == {
+            "id": str(collab.id),
+            "events": [{"id": str(event.id)}],
+        }
+        assert list(collab.events.all()) == [event]
+
+    def test_draft_event_is_refused(self, user):
+        collab = _collaborative(user)
+        draft = _event(user, status=EventStatus.DRAFT)
+
+        result = self._change(ADD_EVENT, user, collab, draft.id)
+
+        assert _error(result) == "Only a published event can be linked."
+        assert collab.events.count() == 0
+
+    def test_missing_event_is_refused(self, user):
+        collab = _collaborative(user)
+        missing = uuid.uuid4()
+
+        result = self._change(ADD_EVENT, user, collab, missing)
+
+        assert _error(result) == f"Event {missing} does not exist."
+
+    @pytest.mark.parametrize("mutation,linked", [(ADD_EVENT, False), (REMOVE_EVENT, True)])
+    def test_published_collaborative_keeps_its_events(self, user, mutation, linked):
+        collab = _collaborative(user)
+        event = _event(user)
+        if linked:
+            collab.events.add(event)
+        collab.status = CollaborativeStatus.PUBLISHED
+        collab.save()
+
+        result = self._change(mutation, user, collab, event.id)
+
+        assert _error(result) == f"Collaborative with ID {collab.id} is not in draft status."
+        assert collab.events.filter(id=event.id).exists() is linked
+
+    @pytest.mark.parametrize("mutation", [ADD_EVENT, REMOVE_EVENT])
+    def test_missing_collaborative_is_reported_to_a_superuser(self, mutation):
+        # Everyone else is refused by the permission class before the resolver runs.
+        superuser = User.objects.create(username="su", keycloak_id="su", is_superuser=True)
+        event = _event(superuser)
+
+        result = run(mutation, superuser, {"cId": "999999", "eId": str(event.id)})
+
+        assert _error(result) == "Collaborative with ID 999999 does not exist."
+
+    @pytest.mark.parametrize("mutation,linked", [(ADD_EVENT, False), (REMOVE_EVENT, True)])
+    def test_another_organisations_admin_is_refused(self, user, mutation, linked):
+        org_a = Organization.objects.create(name="A", description="a", slug="a")
+        org_b = Organization.objects.create(name="B", description="b", slug="b")
+        admin = Role.objects.create(name="admin", can_view=True, can_add=True, can_change=True)
+        outsider = User.objects.create(username="outsider", keycloak_id="outsider")
+        OrganizationMembership.objects.create(user=outsider, organization=org_b, role=admin)
+        collab = Collaborative.objects.create(title="A only", user=user, organization=org_a)
+        event = _event(outsider, org=org_b)
+        if linked:
+            collab.events.add(event)
+
+        result = self._change(mutation, outsider, collab, event.id)
+
+        assert _error(result) == "You don't have permission to change this collaborative"
+        assert collab.events.filter(id=event.id).exists() is linked
+
+    def test_published_event_of_another_organisation_links(self, user):
+        org_a = Organization.objects.create(name="A", description="a", slug="a")
+        org_b = Organization.objects.create(name="B", description="b", slug="b")
+        event = _event(User.objects.create(username="a", keycloak_id="a"), org=org_a)
+        collab = Collaborative.objects.create(title="B hub", user=user, organization=org_b)
+
+        result = self._change(ADD_EVENT, user, collab, event.id)
+
+        assert result.errors is None, result.errors
+        assert list(collab.events.all()) == [event]
+
+    def test_readers_see_only_published_events_newest_change_first(self, user):
+        collab = _collaborative(user)
+        older, newer = _event(user, name="Older"), _event(user, name="Newer")
+        collab.events.add(older, newer)
+        collab.status = CollaborativeStatus.PUBLISHED
+        collab.save()
+
+        def shown(reader):
+            result = run(COLLAB_EVENTS, reader, {"cId": str(collab.id)})
+            assert result.errors is None, result.errors
+            return [e["id"] for e in result.data["collaborative"]["events"]]
+
+        for reader in (user, AnonymousUser()):
+            assert shown(reader) == [str(newer.id), str(older.id)]
+
+        newer.status = EventStatus.DRAFT
+        newer.save()
+
+        for reader in (user, AnonymousUser()):
+            assert shown(reader) == [str(older.id)]
+
+    @pytest.mark.parametrize("status", [EventStatus.PUBLISHED, EventStatus.DRAFT])
+    def test_remove_unlinks_the_event_even_after_it_was_unpublished(self, user, status):
+        collab = _collaborative(user)
+        event, other = _event(user), _event(user, name="Stays")
+        collab.events.add(event, other)
+        event.status = status
+        event.save()
+
+        result = self._change(REMOVE_EVENT, user, collab, event.id)
+
+        assert result.errors is None, result.errors
+        assert result.data["removeEventFromCollaborative"]["events"] == [{"id": str(other.id)}]
+        assert list(collab.events.all()) == [other]
+        assert Event.objects.filter(id=event.id).exists()  # the event itself is kept

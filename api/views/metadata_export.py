@@ -16,6 +16,7 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.utils.text import slugify
 
 from api.models import Dataset
+from api.services import activity_log
 from api.services.metadata_export.exporter import export_dataset, export_options
 from api.utils.enums import DatasetStatus
 
@@ -68,4 +69,5 @@ def metadata_export(request: HttpRequest, dataset_id: uuid.UUID) -> HttpResponse
     response = HttpResponse(body, content_type=f"{content_type}; charset=utf-8")
     filename = f"{slugify(dataset.slug or dataset.title) or 'dataset'}.{standard}.{ext}"
     response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    activity_log.record_download(dataset, user)
     return response

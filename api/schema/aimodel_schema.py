@@ -40,7 +40,12 @@ from api.utils.aimodel_access import (
     is_published_ai_model,
     published_ai_models,
 )
-from api.utils.enums import AIModelFramework, HFModelClass
+from api.utils.aimodel_credentials import (
+    check_model_credentials,
+    check_version_credentials,
+    credentials_error,
+)
+from api.utils.enums import AIModelFramework, HFModelClass, ReviewAction
 from api.utils.graphql_telemetry import trace_resolver
 from api.utils.input_checks import (
     API_TIMEOUT_RANGE,
@@ -55,6 +60,7 @@ from api.utils.input_checks import (
 from api.utils.organization_access import can_list_organization
 from api.utils.outbound_url import public_url_error
 from api.utils.public_links import parse_public_id
+from api.utils.publish_access import close_pending, require_publisher, require_unlocked
 from api.utils.qs_utils import (
     FilterSpec,
     SortSpec,
@@ -422,66 +428,6 @@ def _clean_provider_tokens(input: Any, auth_type: Any) -> None:
             _check_input(whitespace_error(value, label))
 
 
-_AUTH_TYPE_LABELS = {
-    "BEARER": "Bearer token",
-    "API_KEY": "API key",
-    "BASIC": "Basic",
-    "OAUTH2": "OAuth 2.0",
-    "CUSTOM": "Custom header",
-}
-
-
-def _credentials_error(
-    provider: Any,
-    auth_type: Any,
-    api_key: Optional[str],
-    api_headers: Any,
-    auth_header_name: str,
-) -> Optional[str]:
-    """Message when the provider's auth type has no credential to send (#363).
-
-    ModelAPIClient sends the auth header only when a key is saved, so a provider saved
-    without one failed every call with 401. A credential typed straight into the headers
-    under the auth header name is sent as is, so it counts. Hugging Face providers go
-    through ModelHFClient, where the token is optional for public models.
-    """
-    provider = getattr(provider, "value", provider)
-    auth_type = getattr(auth_type, "value", auth_type)
-    if provider == "HUGGINGFACE" or auth_type not in _AUTH_TYPE_LABELS:
-        return None
-    if api_key:
-        if auth_type == "BASIC" and ":" not in api_key:
-            return "Basic authentication needs the API key as username:password."
-        return None
-    if isinstance(api_headers, dict):
-        header = auth_header_name.lower()
-        if any(
-            name.lower() == header and str(value).strip() for name, value in api_headers.items()
-        ):
-            return None
-    return (
-        f"An API key is required for {_AUTH_TYPE_LABELS[auth_type]} authentication. "
-        "Choose No authentication if the model's API needs none."
-    )
-
-
-def _check_version_credentials(version: AIModelVersion) -> None:
-    """Refuse to publish a version whose active providers can't authenticate.
-
-    Providers saved before #363 may have no credentials.
-    """
-    for provider in version.providers.filter(is_active=True):
-        _check_input(
-            _credentials_error(
-                provider.provider,
-                provider.api_auth_type,
-                provider.api_key,
-                provider.api_headers,
-                provider.api_auth_header_name,
-            )
-        )
-
-
 def _visible_ai_models(info: Info, include_public: Optional[bool] = False) -> QuerySet:
     """The AI models a caller may list; `aiModels` and `aiModelsTable` share it."""
     organization = info.context.context.get("organization")
@@ -730,6 +676,7 @@ class Mutation:
                     raise DjangoValidationError("You don't have permission to update this model.")
             else:
                 raise DjangoValidationError("You don't have permission to update this model.")
+        require_unlocked(user, model)
 
         was_published = is_published_ai_model(model)
 
@@ -770,13 +717,20 @@ class Mutation:
         if input.provider is not None:
             model.provider = input.provider
 
-        # This makes the model public; calls then run on its latest version (#363).
+        # This makes the model public (#363).
         if is_published_ai_model(model) and not was_published:
-            version = model.versions.filter(is_latest=True).first() or model.versions.first()
-            if version:
-                _check_version_credentials(version)
+            check_model_credentials(model)
+
+        # Whatever fields were sent: the result must not publish it for a non-publisher
+        if is_published_ai_model(model):
+            require_publisher(user, model)
 
         model.save()
+        # The save did what a pending review may have asked for
+        if is_published_ai_model(model):
+            close_pending(model, user)
+        elif was_published:
+            close_pending(model, user, ReviewAction.UNPUBLISH)
 
         # Handle tags separately
         if input.tags is not None:
@@ -824,6 +778,7 @@ class Mutation:
                     raise DjangoValidationError("You don't have permission to delete this model.")
             else:
                 raise DjangoValidationError("You don't have permission to delete this model.")
+        require_unlocked(user, model)
 
         model.delete()
         return MutationResponse.success_response(True)
@@ -866,6 +821,7 @@ class Mutation:
                 raise DjangoValidationError(
                     "You don't have permission to add endpoints to this model."
                 )
+        require_unlocked(user, model)
 
         if not input.url.strip():
             raise DjangoValidationError("Endpoint URL is required.")
@@ -933,6 +889,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to update this endpoint.")
+        require_unlocked(user, model)
 
         _check_input(blank_error(input.url, endpoint.url, "Endpoint URL"))
         _endpoint_checks(
@@ -1009,6 +966,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to delete this endpoint.")
+        require_unlocked(user, model)
 
         endpoint.delete()
         return MutationResponse.success_response(True)
@@ -1046,6 +1004,7 @@ class Mutation:
                 raise DjangoValidationError(
                     "You don't have permission to add versions to this model."
                 )
+        require_unlocked(user, model)
 
         label = input.version.strip()
         _check_input(
@@ -1109,6 +1068,7 @@ class Mutation:
                     raise DjangoValidationError("You don't have permission to update this version.")
             else:
                 raise DjangoValidationError("You don't have permission to update this version.")
+        require_unlocked(user, model)
 
         # Update fields
         if input.version is not None:
@@ -1170,6 +1130,7 @@ class Mutation:
                     raise DjangoValidationError("You don't have permission to delete this version.")
             else:
                 raise DjangoValidationError("You don't have permission to delete this version.")
+        require_unlocked(user, model)
 
         version.delete()
         return MutationResponse.success_response(True)
@@ -1205,8 +1166,9 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to publish this version.")
+        require_unlocked(user, model)
 
-        _check_version_credentials(version)
+        check_version_credentials(version)
 
         from django.utils import timezone
 
@@ -1254,11 +1216,12 @@ class Mutation:
                 raise DjangoValidationError(
                     "You don't have permission to add providers to this version."
                 )
+        require_unlocked(user, model)
 
         _clean_provider_tokens(input, input.api_auth_type or "BEARER")
         _provider_checks(input)
         _check_input(
-            _credentials_error(
+            credentials_error(
                 input.provider,
                 input.api_auth_type or "BEARER",
                 input.api_key,
@@ -1332,6 +1295,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to update this provider.")
+        require_unlocked(user, model)
 
         _clean_provider_tokens(
             input,
@@ -1352,7 +1316,7 @@ class Mutation:
         # must still take other edits (e.g. being made inactive).
         if any(v is not None for v in (input.api_auth_type, input.api_key, input.api_headers)):
             _check_input(
-                _credentials_error(
+                credentials_error(
                     provider.provider,
                     (
                         input.api_auth_type
@@ -1447,6 +1411,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to delete this provider.")
+        require_unlocked(user, model)
 
         provider.delete()
         return MutationResponse.success_response(True)
@@ -1482,6 +1447,7 @@ class Mutation:
                     )
             else:
                 raise DjangoValidationError("You don't have permission to update this provider.")
+        require_unlocked(user, model)
 
         provider.is_primary = True
         provider.save()  # The save method will unset other primaries

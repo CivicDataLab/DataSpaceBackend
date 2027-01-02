@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from api.models.Organization import Organization
     from authorization.models import User
 
+from api.models.keeps_publish_state import KeepsPublishState
 from api.utils.enums import (
     OrganizationRelationshipType,
     UseCaseRunningStatus,
@@ -19,7 +20,7 @@ from api.utils.public_links import PUBLIC_ID_LENGTH, build_url_slug, save_with_p
 from api.utils.storage import public_storage
 
 
-class UseCase(models.Model):
+class UseCase(KeepsPublishState, models.Model):
     id = models.AutoField(primary_key=True)
     title = models.CharField(max_length=200, blank=True, null=True)
     summary = models.TextField(max_length=200_000, blank=True, null=True)

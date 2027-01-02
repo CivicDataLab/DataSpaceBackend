@@ -170,6 +170,9 @@ if DEBUG:
 
 # Defaults on; set RATE_LIMIT_ENABLED=False on dev so test runs aren't throttled.
 RATE_LIMIT_ENABLED = env.bool("RATE_LIMIT_ENABLED", default=True)
+
+# Organisation activity log: off records nothing and refuses its queries
+ORG_ACTIVITY_LOG_ENABLED = env.bool("ORG_ACTIVITY_LOG_ENABLED", default=False)
 if RATE_LIMIT_ENABLED:
     MIDDLEWARE.append("api.middleware.rate_limit.rate_limit_middleware")
 

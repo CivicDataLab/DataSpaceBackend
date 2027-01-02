@@ -13,14 +13,15 @@ Fix: `api/utils/owned_item_access.py` holds the rules and the
 apply them to the item named in the arguments (not the organisation header).
 Changing (incl. links, publish, unpublish, dashboards) needs the owner, a
 superuser, or a member of the item's organisation whose role can change;
-deleting needs a role that can delete. Drafts are seen only by the owner,
-members whose role can view, and superusers; for anyone else a draft answers
-like a missing id.
+deleting needs a role that can delete. Drafts are seen only by those who may
+change them: the owner, members whose role can change, and superusers; for
+anyone else, view-only members included, a draft answers like a missing id.
 """
 
 import re
 import types
 from datetime import date
+from unittest.mock import patch
 
 import pytest
 from django.contrib.auth.models import AnonymousUser
@@ -28,6 +29,7 @@ from django.contrib.auth.models import AnonymousUser
 from api.models import (
     Collaborative,
     Dataset,
+    Event,
     Organization,
     Publication,
     ResourceType,
@@ -35,7 +37,12 @@ from api.models import (
     UseCaseDashboard,
 )
 from api.schema.schema import schema
-from api.utils.enums import CollaborativeStatus, PublicationStatus, UseCaseStatus
+from api.utils.enums import (
+    CollaborativeStatus,
+    EventStatus,
+    PublicationStatus,
+    UseCaseStatus,
+)
 from authorization.models import OrganizationMembership, Role, User
 
 
@@ -84,12 +91,18 @@ def w(db):
         user=creator,
         status=PublicationStatus.PUBLISHED,
     )
+    # Saving a published event builds its search document, which asks Luma for the cover
+    with patch("search.documents.event_document.fetch_luma_cover", return_value=None):
+        event = Event.objects.create(
+            name="ev", organization=org, user=creator, status=EventStatus.PUBLISHED
+        )
     return types.SimpleNamespace(
         org=org,
         other=other,
         u=u,
         dataset=Dataset.objects.create(title="ds", organization=org, user=creator),
         publication=publication,
+        event=event,
         usecase=UseCase.objects.create(
             title="uc", user=creator, organization=org, status=UseCaseStatus.DRAFT
         ),
@@ -111,6 +124,7 @@ VAR_TYPES = {
     "uc": "String!",
     "ds": "UUID!",
     "pub": "UUID!",
+    "ev": "UUID!",
     "userId": "ID!",
     "orgId": "ID!",
 }
@@ -161,6 +175,8 @@ COLLABORATIVE_MUTATIONS = [
     ("addPublicationToCollaborative", "collaborativeId: $id, publicationId: $pub", UNION),
     ("removePublicationFromCollaborative", "collaborativeId: $id, publicationId: $pub", UNION),
     ("updateCollaborativePublications", "collaborativeId: $id, publicationIds: [$pub]", UNION),
+    ("addEventToCollaborative", "collaborativeId: $id, eventId: $ev", UNION),
+    ("removeEventFromCollaborative", "collaborativeId: $id, eventId: $ev", UNION),
     ("publishCollaborative", "collaborativeId: $id", UNION),
     ("unpublishCollaborative", "collaborativeId: $id", UNION),
     ("addContributorToCollaborative", "collaborativeId: $id, userId: $userId", UNION),
@@ -209,6 +225,7 @@ def mutate(w, user, name, args, selection, item):
         "uc": str(w.usecase.id),
         "ds": str(w.dataset.id),
         "pub": str(w.publication.id),
+        "ev": str(w.event.id),
         "userId": str(w.u["viewer"].id),
         "orgId": str(w.other.id),
     }
@@ -241,8 +258,15 @@ def test_others_cannot_change(w, module, name, args, selection, who):
 @pytest.mark.parametrize("module,name,args,selection", MUTATIONS, ids=MUTATION_IDS)
 @pytest.mark.parametrize("who", CAN_CHANGE)
 def test_owner_superuser_and_changing_roles_are_not_refused(w, module, name, args, selection, who):
-    result = mutate(w, w.u[who], name, args, selection, getattr(w, module))
-    assert not refused(result, name), messages(result, name)
+    item = getattr(w, module)
+    result = mutate(w, w.u[who], name, args, selection, item)
+    # Publishing an organisation's item is for its publishers; creating it is not enough.
+    if name.startswith(("publish", "unpublish")) and who in ("creator", "editor"):
+        assert refused(result, name) and result.errors, messages(result, name)
+        item.refresh_from_db()
+        assert item.status == "DRAFT"
+    else:
+        assert not refused(result, name), messages(result, name)
 
 
 @pytest.mark.parametrize("module", ["usecase", "collaborative"])
@@ -362,8 +386,9 @@ def test_dashboards_allowed_for_those_who_may_change(w, who):
 
 # --- reads ------------------------------------------------------------------
 
-CAN_SEE_DRAFT = ["creator", "admin", "editor", "viewer", "superuser"]
-CANNOT_SEE_DRAFT = ["outsider", "lone", "anonymous"]
+# The creator holds the viewer role here, so a view-only member still sees their own draft.
+CAN_SEE_DRAFT = ["creator", "admin", "editor", "superuser"]
+CANNOT_SEE_DRAFT = ["viewer", "outsider", "lone", "anonymous"]
 
 
 def reads(w, module, item):
@@ -419,7 +444,7 @@ def linked(w):
 
 @pytest.mark.parametrize("module", ["usecase", "collaborative"])
 @pytest.mark.parametrize("who", CAN_SEE_DRAFT)
-def test_drafts_seen_by_owner_members_and_superusers(linked, module, who):
+def test_drafts_seen_by_those_who_may_change_them(linked, module, who):
     for query, seen in reads(linked, module, getattr(linked, module)):
         result = run(linked.u[who], query)
         assert seen(result), (query, result.errors)

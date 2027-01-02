@@ -14,13 +14,17 @@ from api.models import (
     UseCase,
     UseCaseDashboard,
 )
+from api.utils.dataset_access import can_change_dataset
 from api.utils.enums import EventStatus, PublicationStatus
 from api.utils.organization_access import can_add_to_organization
 from api.utils.owned_item_access import can_manage_item, find_by_id
 from api.utils.public_links import parse_public_id
+from api.utils.publish_access import require_publisher, require_unlocked
 from authorization.models import DatasetPermission, OrganizationMembership, Role
 
-# Roles that may publish/unpublish and edit an org-owned publication, by name.
+# Roles that pass the publish operation's first check on an org publication or
+# event. Only admins and owners actually publish (api/utils/publish_access.py);
+# an editor gets that refusal instead of a generic one.
 PUBLICATION_MANAGER_ROLE_NAMES = ["admin", "editor", "owner"]
 
 
@@ -440,38 +444,26 @@ class PublishDatasetPermission(BasePermission):
         if not dataset_id:
             return False
 
-        try:
-            dataset = Dataset.objects.get(id=dataset_id)
-
-            # Check if user owns the dataset
-            if dataset.user and dataset.user == request.user:
-                return True
-
-            # If organization-owned, check organization permissions
-            if dataset.organization:
-                # Get the roles with names 'admin', 'editor', or 'owner'
-                admin_editor_roles = Role.objects.filter(
-                    name__in=["admin", "editor", "owner"]
-                ).values_list("id", flat=True)
-
-                # Check if user is a member of the dataset's organization with appropriate role
-                org_member = OrganizationMembership.objects.filter(
-                    user=request.user,
-                    organization=dataset.organization,
-                    role__id__in=admin_editor_roles,
-                ).exists()
-
-                if org_member:
-                    return True
-
-            # Check dataset-specific permissions
-            dataset_perm = DatasetPermission.objects.filter(
-                user=request.user, dataset=dataset
-            ).first()
-            return bool(dataset_perm and dataset_perm.role.can_change)
-
-        except Dataset.DoesNotExist:
+        dataset = Dataset.objects.filter(id=dataset_id).first()
+        if not dataset:
             return False
+
+        # Neither creating it nor a DatasetPermission lets anyone else publish
+        # an organisation's dataset. Only someone who may edit it hears why: for
+        # anyone else the answer is the same as for a missing id.
+        if dataset.organization_id:
+            if not can_change_dataset(request.user, dataset):
+                return False
+            require_publisher(request.user, dataset)
+            return True
+
+        # Check if user owns the dataset
+        if dataset.user and dataset.user == request.user:
+            return True
+
+        # Check dataset-specific permissions
+        dataset_perm = DatasetPermission.objects.filter(user=request.user, dataset=dataset).first()
+        return bool(dataset_perm and dataset_perm.role.can_change)
 
 
 # ---------------------------------------------------------------------------
@@ -556,7 +548,13 @@ class PublicationPermissionGraphQL(BasePermission):  # type: ignore[misc]
         except Publication.DoesNotExist:
             return False
 
-        return _user_manages_publication(user, publication, self.operation)
+        if not _user_manages_publication(user, publication, self.operation):
+            return False
+        if self.operation != "publish":
+            require_unlocked(user, publication)
+        elif publication.organization_id:
+            require_publisher(user, publication)
+        return True
 
 
 class ChangePublicationPermission(PublicationPermissionGraphQL):
@@ -707,7 +705,13 @@ class EventPermissionGraphQL(BasePermission):  # type: ignore[misc]
         except Event.DoesNotExist:
             return False
 
-        return _user_manages_event(user, event, self.operation)
+        if not _user_manages_event(user, event, self.operation):
+            return False
+        if self.operation != "publish":
+            require_unlocked(user, event)
+        elif event.organization_id:
+            require_publisher(user, event)
+        return True
 
 
 class ChangeEventPermission(EventPermissionGraphQL):
@@ -795,7 +799,9 @@ class OwnedItemPermission(BasePermission):  # type: ignore[misc]
 
     Subclasses say which item the call touches; the caller needs ``operation``
     rights on it. A missing item is refused like a forbidden one, so a refusal
-    does not tell whether an id exists.
+    does not tell whether an id exists. Publishing an organisation's item needs
+    its publisher role, and everyone else is locked out of one that is published
+    or in review (api/utils/publish_access.py).
     """
 
     message = "You don't have permission to change this"
@@ -811,7 +817,18 @@ class OwnedItemPermission(BasePermission):  # type: ignore[misc]
         if user.is_superuser:
             return True
         item = self.item(kwargs)
-        return item is not None and can_manage_item(user, item, self.operation)
+        if item is None:
+            return False
+        # Rights first, so that only someone who may edit the item hears why it
+        # is refused: for anyone else the answer is the same as for a missing id.
+        right = "change" if self.operation == "publish" else self.operation
+        if not can_manage_item(user, item, right):
+            return False
+        if self.operation != "publish":
+            require_unlocked(user, item)
+        elif item.organization_id:
+            require_publisher(user, item)
+        return True
 
 
 class ChangeUseCasePermission(OwnedItemPermission):
@@ -822,6 +839,12 @@ class ChangeUseCasePermission(OwnedItemPermission):
             kwargs, "data", "update_metadata_input"
         )
         return find_by_id(UseCase, use_case_id)
+
+
+class PublishUseCasePermission(ChangeUseCasePermission):
+    """Publishing and unpublishing."""
+
+    operation = "publish"
 
 
 class DeleteUseCasePermission(ChangeUseCasePermission):
@@ -837,6 +860,12 @@ class ChangeCollaborativePermission(OwnedItemPermission):
             kwargs, "data", "update_metadata_input"
         )
         return find_by_id(Collaborative, collaborative_id)
+
+
+class PublishCollaborativePermission(ChangeCollaborativePermission):
+    """Publishing and unpublishing."""
+
+    operation = "publish"
 
 
 class DeleteCollaborativePermission(ChangeCollaborativePermission):

@@ -15,12 +15,11 @@ from strawberry.types import Info
 
 from api.models import Event
 from api.schema.base_mutation import BaseMutation, MutationResponse
+from api.services import publishing
 from api.services.event_service import (
     apply_event_update,
-    assert_ready_to_publish,
     create_event,
     get_scoped_events,
-    set_event_status,
 )
 from api.types.type_event import EventResponse, TypeEvent
 from api.utils.enums import EventStatus
@@ -240,8 +239,7 @@ class Mutation:
     def publish_event(self, info: Info, event_id: uuid.UUID) -> MutationResponse[TypeEvent]:
         """Publish an event once name, location, dates, and a Luma embed are set."""
         event = _get_event_or_raise(event_id)
-        assert_ready_to_publish(event)
-        event = set_event_status(event, EventStatus.PUBLISHED)
+        publishing.publish_event(event, info.context.user)
         return MutationResponse.success_response(TypeEvent.from_django(event))
 
     @strawberry.mutation
@@ -257,7 +255,7 @@ class Mutation:
     def unpublish_event(self, info: Info, event_id: uuid.UUID) -> MutationResponse[TypeEvent]:
         """Move an event back to draft."""
         event = _get_event_or_raise(event_id)
-        event = set_event_status(event, EventStatus.DRAFT)
+        publishing.unpublish(event, info.context.user)
         return MutationResponse.success_response(TypeEvent.from_django(event))
 
     @strawberry.mutation

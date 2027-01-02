@@ -46,14 +46,18 @@ def refused(result):
 def w(db):
     """Org A owns drafts; B (no shared organisation) owns a draft use case and collaborative."""
     viewer = Role.objects.create(name="viewer", can_view=True)
+    editor = Role.objects.create(name="editor", can_view=True, can_add=True, can_change=True)
     org_a = Organization.objects.create(name="A", description="o", slug="a")
     a = User.objects.create(username="a", keycloak_id="a")
     a_member = User.objects.create(username="am", keycloak_id="am")
+    a_editor = User.objects.create(username="ae", keycloak_id="ae")
     b = User.objects.create(username="b", keycloak_id="b")
     OrganizationMembership.objects.create(user=a_member, organization=org_a, role=viewer)
+    OrganizationMembership.objects.create(user=a_editor, organization=org_a, role=editor)
     return types.SimpleNamespace(
         a=a,
         a_member=a_member,
+        a_editor=a_editor,
         b=b,
         superuser=User.objects.create(username="su", keycloak_id="su", is_superuser=True),
         draft_ds=Dataset.objects.create(title="secret ds", user=a, organization=org_a),
@@ -285,7 +289,7 @@ def test_old_links_to_drafts_are_hidden_from_outsiders(old_links, who):
     }
 
 
-@pytest.mark.parametrize("who", ["a", "a_member", "superuser"])
+@pytest.mark.parametrize("who", ["a", "a_editor", "superuser"])
 def test_people_with_rights_still_see_linked_drafts(old_links, who):
     seen = read(old_links, getattr(old_links, who))
 
@@ -293,6 +297,14 @@ def test_people_with_rights_still_see_linked_drafts(old_links, who):
     assert seen["co use cases"] == ["open uc", "secret uc"]
     assert seen["co counts"] == (2, 2)
     assert seen["uc datasets"] == seen["by uc"] == ["open ds", "secret ds"]
+
+
+def test_view_only_member_sees_linked_draft_datasets_but_not_draft_use_cases(old_links):
+    seen = read(old_links, old_links.a_member)
+
+    assert seen["co datasets"] == ["open ds", "secret ds"]
+    assert seen["co use cases"] == ["open uc"]
+    assert seen["co counts"] == (2, 1)
 
 
 def test_publishers_leave_out_owners_of_hidden_drafts(old_links):

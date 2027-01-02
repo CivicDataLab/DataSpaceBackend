@@ -5,6 +5,7 @@ from django.db import models
 from django.db.models import Sum
 from django.utils.text import slugify
 
+from api.models.keeps_publish_state import KeepsPublishState
 from api.utils.enums import (
     ChartStatus,
     DatasetAccessType,
@@ -33,7 +34,7 @@ class Tag(models.Model):
         return str(self.value)
 
 
-class Dataset(models.Model):
+class Dataset(KeepsPublishState, models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     title = models.CharField(max_length=300, unique=False, blank=True)
     description = models.CharField(max_length=1000, unique=False, blank=True, null=True)

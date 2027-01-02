@@ -31,12 +31,13 @@ from api.models import (
 )
 from api.schema.create_in_organization import create_in_organization
 from api.schema.extensions import TrackActivity, TrackModelActivity
+from api.services import publishing
 from api.services.publication_linking import (
     assert_can_manage_links,
+    assert_linkable,
     get_linkable_publication,
-    published_publications,
+    linkable_publications,
 )
-from api.services.publish_requirements import assert_use_case_ready
 from api.types.type_dataset import TypeDataset
 from api.types.type_organization import TypeOrganization
 from api.types.type_usecase import (
@@ -51,6 +52,7 @@ from api.types.type_usecase_organization import (
 )
 from api.utils.enums import (
     OrganizationRelationshipType,
+    PublicationStatus,
     UseCaseRunningStatus,
     UseCaseStatus,
 )
@@ -60,11 +62,12 @@ from api.utils.input_checks import date_order_error, url_error
 from api.utils.linked_items import (
     find_linkable_dataset,
     hidden_links,
+    shown_with_drafts,
     viewable_datasets,
     viewer,
 )
 from api.utils.organization_access import can_list_organization
-from api.utils.owned_item_access import find_visible
+from api.utils.owned_item_access import find_visible, viewable_items_q
 from api.utils.public_links import parse_public_id
 from api.utils.qs_utils import (
     FilterSpec,
@@ -77,6 +80,7 @@ from authorization.permissions import (
     ChangeUseCasePermission,
     CreateUseCasePermission,
     DeleteUseCasePermission,
+    PublishUseCasePermission,
 )
 from authorization.types import TypeUser
 
@@ -167,7 +171,7 @@ def _visible_use_cases(info: Info, include_public: Optional[bool] = False) -> Qu
     organization = info.context.context.get("organization")
     if organization:
         queryset = (
-            UseCase.objects.filter(organization=organization)
+            UseCase.objects.filter(viewable_items_q(user), organization=organization)
             if can_list_organization(user, organization)
             else UseCase.objects.none()
         )
@@ -527,9 +531,7 @@ class Mutation:
             summary = data.summary.strip()
             max_summary_length = UseCase._meta.get_field("summary").max_length
             if max_summary_length and len(summary) > max_summary_length:
-                raise ValueError(
-                    f"Summary cannot exceed {max_summary_length} characters."
-                )
+                raise ValueError(f"Summary cannot exceed {max_summary_length} characters.")
             usecase.summary = summary
         if data.platform_url is not None:
             url_message = url_error(data.platform_url.strip(), "Platform URL")
@@ -595,6 +597,7 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
+        assert_linkable([dataset], use_case.datasets, use_case, viewer(info), "dataset")
         use_case.datasets.add(dataset)
         use_case.save()
         return TypeUseCase.from_django(use_case)
@@ -642,6 +645,7 @@ class Mutation:
 
         visible = viewable_datasets(viewer(info))
         datasets = require_all(visible, dataset_ids, "dataset")
+        assert_linkable(datasets, use_case.datasets, use_case, viewer(info), "dataset")
         use_case.datasets.set(datasets + hidden_links(use_case.datasets, visible))
         use_case.save()
         return TypeUseCase.from_django(use_case)
@@ -653,9 +657,6 @@ class Mutation:
         self, info: Info, use_case_id: str, publication_id: uuid.UUID
     ) -> TypeUseCase:
         """Link a published resource to a use case (only PUBLISHED are linkable)."""
-        # Reject a missing or draft resource before touching the link.
-        publication = get_linkable_publication(publication_id)
-
         try:
             use_case = UseCase.objects.get(id=use_case_id)
         except UseCase.DoesNotExist:
@@ -667,6 +668,7 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
+        publication = get_linkable_publication(publication_id, use_case, info.context.user)
         use_case.publications.add(publication)
         use_case.save()
         return TypeUseCase.from_django(use_case)
@@ -715,15 +717,22 @@ class Mutation:
         if use_case.status != UseCaseStatus.DRAFT:
             raise ValueError(f"UseCase with ID {use_case_id} is not in draft status.")
 
-        # Every id must exist; drafts among them are still left out on purpose.
+        # Every id must exist; drafts that may not be linked here are left out on purpose.
         require_all(Publication.objects.all(), publication_ids, "publication")
-        use_case.publications.set(published_publications(publication_ids))
+        user = info.context.user
+        visible = shown_with_drafts(
+            Publication.objects, user, use_case.organization, PublicationStatus.PUBLISHED
+        )
+        use_case.publications.set(
+            linkable_publications(publication_ids, use_case, user)
+            + hidden_links(use_case.publications, visible)
+        )
         use_case.save()
         return TypeUseCase.from_django(use_case)
 
     @strawberry_django.mutation(
         handle_django_errors=True,
-        permission_classes=[ChangeUseCasePermission],
+        permission_classes=[PublishUseCasePermission],
         extensions=[
             TrackModelActivity(
                 verb="published",
@@ -745,14 +754,12 @@ class Mutation:
         except UseCase.DoesNotExist:
             raise ValueError(f"Use Case with ID {use_case_id} doesn't exist")
 
-        assert_use_case_ready(use_case)
-        use_case.status = UseCaseStatus.PUBLISHED.value
-        use_case.save()
+        publishing.publish_use_case(use_case, info.context.user)
         return TypeUseCase.from_django(use_case)
 
     @strawberry_django.mutation(
         handle_django_errors=True,
-        permission_classes=[ChangeUseCasePermission],
+        permission_classes=[PublishUseCasePermission],
         extensions=[
             TrackModelActivity(
                 verb="unpublished",
@@ -774,8 +781,7 @@ class Mutation:
         except UseCase.DoesNotExist:
             raise ValueError(f"Use Case with ID {use_case_id} doesn't exist")
 
-        use_case.status = UseCaseStatus.DRAFT.value
-        use_case.save()
+        publishing.unpublish(use_case, info.context.user)
         return TypeUseCase.from_django(use_case)
 
     # Add a contributor to a use case.

@@ -9,17 +9,39 @@ Fix: api/services/publish_requirements.py holds the frontend's rules; each
 publish mutation calls it first and refuses with one message naming every
 missing part, as a GraphQL error (the frontend's publish calls would read a
 refusal returned as data as success). The draft stays a draft.
+
+A collaborative needs one connected dataset, use case, published publication or
+published event; any one of the four is enough.
 """
 
 import json
 import types
+from datetime import date
+from unittest.mock import patch
 
 import pytest
 from django.test import RequestFactory
 
-from api.models import SDG, Collaborative, Dataset, Resource, Sector, Tag, UseCase
+from api.models import (
+    SDG,
+    Collaborative,
+    Dataset,
+    Event,
+    Publication,
+    Resource,
+    ResourceType,
+    Sector,
+    Tag,
+    UseCase,
+)
 from api.schema.schema import schema
-from api.utils.enums import CollaborativeStatus, DatasetStatus, UseCaseStatus
+from api.utils.enums import (
+    CollaborativeStatus,
+    DatasetStatus,
+    EventStatus,
+    PublicationStatus,
+    UseCaseStatus,
+)
 from authorization.models import User
 
 PUBLISH_USE_CASE = """mutation($i: String!){ publishUseCase(useCaseId:$i){
@@ -181,6 +203,76 @@ def test_collaborative_with_a_use_case_instead_of_a_dataset_publishes(
     assert answer(result, "publishCollaborative")["status"] == CollaborativeStatus.PUBLISHED
 
 
+def _connect_only(collaborative, kind, status):
+    """Leave one publication or event as the collaborative's only connected item."""
+    collaborative.datasets.clear()
+    if kind == "publication":
+        collaborative.publications.add(
+            Publication.objects.create(
+                title="Clinic report",
+                description="d",
+                publication_date=date(2026, 1, 1),
+                resource_type=ResourceType.objects.create(name="Report"),
+                user=collaborative.user,
+                status=status,
+            )
+        )
+        return
+    # Saving a published event builds its search document, which asks Luma for the cover
+    with patch("search.documents.event_document.fetch_luma_cover", return_value=None):
+        collaborative.events.add(
+            Event.objects.create(name="Clinic meetup", user=collaborative.user, status=status)
+        )
+
+
+@pytest.mark.parametrize(
+    "kind,status",
+    [("publication", PublicationStatus.PUBLISHED), ("event", EventStatus.PUBLISHED)],
+    ids=["publication", "event"],
+)
+def test_collaborative_with_only_a_published_item_publishes(
+    admin, ready_collaborative, kind, status
+):
+    _connect_only(ready_collaborative, kind, status)
+
+    result = run(admin, PUBLISH_COLLAB, i=str(ready_collaborative.id))
+
+    assert answer(result, "publishCollaborative")["status"] == CollaborativeStatus.PUBLISHED
+
+
+@pytest.mark.parametrize(
+    "kind,status",
+    [("publication", PublicationStatus.DRAFT), ("event", EventStatus.DRAFT)],
+    ids=["publication", "event"],
+)
+def test_collaborative_with_only_an_unpublished_item_is_refused(
+    admin, ready_collaborative, kind, status
+):
+    _connect_only(ready_collaborative, kind, status)
+
+    message = refusal(
+        run(admin, PUBLISH_COLLAB, i=str(ready_collaborative.id)), "publishCollaborative"
+    )
+
+    assert message == (
+        "Cannot publish yet: connect at least one dataset, use case, publication or event."
+    )
+    ready_collaborative.refresh_from_db()
+    assert ready_collaborative.status == CollaborativeStatus.DRAFT
+
+
+def test_collaborative_with_nothing_connected_is_refused(admin, ready_collaborative):
+    ready_collaborative.datasets.clear()
+
+    message = refusal(
+        run(admin, PUBLISH_COLLAB, i=str(ready_collaborative.id)), "publishCollaborative"
+    )
+
+    assert message == (
+        "Cannot publish yet: connect at least one dataset, use case, publication or event."
+    )
+
+
 def test_empty_collaborative_is_refused_and_names_everything_missing(admin):
     collaborative = Collaborative.objects.create(title="New collaborative", user=admin)
 
@@ -188,7 +280,8 @@ def test_empty_collaborative_is_refused_and_names_everything_missing(admin):
 
     assert message == (
         "Cannot publish yet: add a description; select at least one sector; "
-        "select at least one SDG; connect at least one dataset or use case."
+        "select at least one SDG; "
+        "connect at least one dataset, use case, publication or event."
     )
     collaborative.refresh_from_db()
     assert collaborative.status == CollaborativeStatus.DRAFT

@@ -20,6 +20,7 @@ from api.types.type_collaborative_organization import (
     TypeCollaborativeOrganizationRelationship,
 )
 from api.types.type_dataset import TypeDataset, TypeTag
+from api.types.type_event import TypeEvent
 from api.types.type_geo import TypeGeo
 from api.types.type_organization import TypeOrganization
 from api.types.type_publication import TypePublication
@@ -28,10 +29,16 @@ from api.types.type_sector import TypeSector
 from api.types.type_usecase import TypeUseCase
 from api.utils.enums import (
     CollaborativeStatus,
+    EventStatus,
     OrganizationRelationshipType,
     PublicationStatus,
 )
-from api.utils.linked_items import shown_datasets, shown_use_cases, viewer
+from api.utils.linked_items import (
+    shown_datasets,
+    shown_use_cases,
+    shown_with_drafts,
+    viewer,
+)
 from api.utils.qs_utils import StatusCount
 from authorization.types import TypeUser
 
@@ -107,15 +114,32 @@ class TypeCollaborative(BaseType):
         except Exception:
             return []
 
-    @strawberry.field(description="Get published resources linked to this collaborative.")
-    def publications(self) -> Optional[List["TypePublication"]]:
-        """Get published resources linked to this collaborative (drafts hidden)."""
+    @strawberry.field(description="Get resources linked to this collaborative.")
+    def publications(self, info: Info) -> Optional[List["TypePublication"]]:
+        """Published ones; members of the organisation also see its linked drafts."""
         try:
-            # Only published resources render — an unpublished one drops out.
-            queryset = self.publications.filter(  # type: ignore
-                status=PublicationStatus.PUBLISHED
+            # To everyone else an unpublished resource drops out.
+            queryset = shown_with_drafts(
+                self.publications,  # type: ignore
+                viewer(info),
+                self.organization,  # type: ignore
+                PublicationStatus.PUBLISHED,
             ).order_by("-modified")
             return TypePublication.from_django_list(queryset)
+        except Exception:
+            return []
+
+    @strawberry.field(description="Get events linked to this collaborative.")
+    def events(self, info: Info) -> Optional[List["TypeEvent"]]:
+        """Published ones; members of the organisation also see its linked drafts."""
+        try:
+            queryset = shown_with_drafts(
+                self.events,  # type: ignore
+                viewer(info),
+                self.organization,  # type: ignore
+                EventStatus.PUBLISHED,
+            ).order_by("-modified")
+            return TypeEvent.from_django_list(queryset)
         except Exception:
             return []
 

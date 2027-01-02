@@ -19,6 +19,7 @@ from django.http import FileResponse, HttpRequest, JsonResponse
 from django.http.response import HttpResponseBase
 
 from api.models import Publication, PublicationBlock
+from api.services import activity_log
 from api.services.publication_blocks import can_access_block_file
 from api.utils.enums import PublicationBlockType
 
@@ -50,7 +51,9 @@ def publication_block_download(request: HttpRequest, block_id: Any) -> HttpRespo
     Publication.objects.filter(id=publication.id).update(download_count=F("download_count") + 1)
 
     # Serve the bytes inline for a PDF, as an attachment otherwise.
-    return _build_file_response(block)
+    response = _build_file_response(block)
+    activity_log.record_download(publication, request.user)
+    return response
 
 
 def _build_file_response(block: PublicationBlock) -> FileResponse:

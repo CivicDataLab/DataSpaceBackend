@@ -23,7 +23,7 @@ A **Publication** is a new top-level entity, peer to Datasets and AI Models: a c
 | Block-file download | REST `GET /api/publications/blocks/<block_id>/download/` |
 | Search | REST `GET /api/search/publication/` + unified `GET /api/search/unified/` |
 | Index sync | model signals (`publication_signals.py`) + `search_index --rebuild/--populate` |
-| UC/Collab linking | GraphQL link trios in `usecase_schema.py` / `collaborative_schema.py` |
+| UC/Collab linking | GraphQL link trios in `usecase_schema.py` / `collaborative_schema.py`; the same guards serve event links, see `collaborative_architecture.md` |
 | SDK | `dataspace_sdk/resources/publications.py` |
 | Resource Type lookup | Django admin + `seed_resource_types` command |
 
@@ -35,7 +35,7 @@ A **Publication** is a new top-level entity, peer to Datasets and AI Models: a c
 GraphQL: `createPublication`, `updatePublication`, `publishPublication`, `unpublishPublication`, `deletePublication` mutations; `getPublication(publicationId)` and `publications(filters, pagination, order, includePublic)` queries. Flow file: `api/schema/publication_schema.py`.
 
 ### Business use case
-Any individual or org account creates a Resource, edits its metadata across subpages, and publishes/unpublishes it with a simple toggle (no moderation). Auditors (role `can_change=False`) can read but not edit/publish.
+Any individual or org account creates a Resource, edits its metadata across subpages, and publishes/unpublishes it with a simple toggle. In an organisation only admins and owners do that; editors submit it for review (`../services/publish_review_architecture.md`). Auditors (role `can_change=False`) can read but not edit/publish.
 
 ### Flow (English)
 - **create:** reject missing/invalid metadata at the boundary → create a DRAFT owned by the org (from the request's organization header) or the user → wire sector/geography tags.
@@ -55,7 +55,7 @@ All Tier-2, in `api/services/publication_service.py`:
 - `resolve_pagination(offset, limit) -> (offset, limit)` — default page size + hard max, so a listing is never unbounded.
 - `is_publication_published(publication) -> bool`.
 
-Permissions (Tier-2, `authorization/permissions.py`): `CreatePublicationPermission`, `ChangePublicationPermission`, `DeletePublicationPermission`, `PublishPublicationPermission` (name-based admin/editor/owner), `AllowPublishedPublications`. All key on `publication_id` (or the update input's id, or a block's parent), keep the individual-owner branch, and drop Dataset's share-model fallback.
+Permissions (Tier-2, `authorization/permissions.py`): `CreatePublicationPermission`, `ChangePublicationPermission`, `DeletePublicationPermission`, `PublishPublicationPermission` (admin/owner for an organisation's publication; the author for an individual one), `AllowPublishedPublications`. All key on `publication_id` (or the update input's id, or a block's parent), keep the individual-owner branch, and drop Dataset's share-model fallback.
 
 ### Data model
 `Publication` (table `publication`): UUID PK, `title`, `description` (Text), `slug` (unique, counter-dedupe on collision), `organization`/`user` nullable FKs (`SET_NULL`), `authors` (JSON list), `publication_date` (Date), `license` (reuses `DatasetLicense` choices), `external_source_link` (URL), `status` (`PublicationStatus` DRAFT/PUBLISHED), `resource_type` FK (`PROTECT`), `sectors`/`geographies` M2M, `download_count`, `created`/`modified`.
@@ -64,10 +64,10 @@ Permissions (Tier-2, `authorization/permissions.py`): `CreatePublicationPermissi
 
 ### Indexing & performance
 `Publication.Meta.indexes`: `(organization, -modified)`, `(user, -modified)`, `(status)` — matching the dashboard/listing query shapes. `slug` unique (detail lookup), org/user/resource_type FKs auto-indexed. No standalone org/user/resource_type indexes (composites/FK cover them). Sector/geography filters are ES-backed → no PG indexes. Pagination is server-enforced (default 20, max 100). `PublicationBlock.Meta.indexes`: `(publication, position)`.
-**Migrations:** none committed — this repo auto-generates migrations at deploy (`docker-entrypoint.sh` runs `makemigrations --noinput` then `migrate`); the committed `0001_initial` is a stale stub and `authorization` has no migrations dir. All additions are additive (new tables + new nullable columns + additive M2M join tables), safe on large tables. See project-memory (2026-07-18).
+**Migrations:** committed in `api/migrations/` (this feature starts at `0047`); a deploy only runs `migrate`. All additions are additive (new tables + new nullable columns + additive M2M join tables), safe on large tables.
 
 ### Security
-Every query is org/user-scoped; anonymous sees only PUBLISHED. Cross-org request outcomes: mutating another org's DRAFT → permission denied (the resolver 404s the draft at read); mutating a PUBLISHED one → permission denied. Auditor (`can_change=False`) → read allowed, edit/publish denied. Publish gated to role **names** admin/editor/owner (mirroring Dataset). Individual resources restricted to their owner. All scoping is centralized in the permission classes — no inline role logic in resolvers.
+Every query is org/user-scoped; anonymous sees only PUBLISHED. Cross-org request outcomes: mutating another org's DRAFT → permission denied (the resolver 404s the draft at read); mutating a PUBLISHED one → permission denied. Auditor (`can_change=False`) → read allowed, edit/publish denied. Publish and unpublish of an organisation's publication need the admin or owner role; an editor submits it for review, and cannot change or delete it while it is published or in review (`../services/publish_review_architecture.md`). Individual resources restricted to their owner. All scoping is centralized in the permission classes — no inline role logic in resolvers.
 The **linked-project fields** (`linkedUsecases` / `linkedCollaboratives` / `linkedCount` on `TypePublication`) are the owner's "linked to N" flag: they're gated to the owner / org member / superuser (`_caller_can_see_links`) **and** filtered to PUBLISHED projects, so a public resource never leaks the title of a private draft project (possibly in another org) that references it.
 
 ### SDK impact
@@ -90,8 +90,8 @@ CRUD; role gating (editor edits, auditor denied edit/publish but reads); publish
 #### Layer 4 — Search (`tests/test_publication_search.py`)
 Index-decision (published indexed, draft not); re-index mapping incl. ResourceType/Sector/Geography/Org; signal predicate. Full ES query/filter/pagination behaviour runs against a live cluster (ES is disabled in the deterministic layers).
 
-#### Layer 4 — Linking (`tests/test_publication_linking.py`)
-Only-published-linkable guard (UC + Collab); stale-link (unpublish/delete hides, re-publish restores); linked-count; IDOR guard (non-owner can't link); the intentional cross-org affordance (org B UC links org A published resource).
+#### Layer 4 — Linking (`tests/test_publication_linking.py`, which also covers event links)
+Published-only guard for other organisations' resources (UC + Collab; own drafts: `tests/schema/test_linking_own_drafts.py`); stale-link (unpublish/delete hides, re-publish restores); linked-count; IDOR guard (non-owner can't link); the intentional cross-org affordance (org B UC links org A published resource).
 
 #### Layer 5 — API user journey (`tests/journeys/publications/`)
 `create-blocks-publish` and `link-unpublish-relink` (scripted, on-demand).

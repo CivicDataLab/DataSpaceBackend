@@ -219,12 +219,29 @@ def test_people_without_edit_rights_are_refused(world, who, name):
     assert untouched(world)
 
 
+# Publishing, and changing what follows a published dataset's state, is for the
+# organisation's publishers (tests/schema/test_publish_review_guards.py).
+PUBLISHER_ONLY = {
+    "publishResourceChart",
+    "unpublishResourceChart",
+    "publishResourceChartImage",
+    "unpublishResourceChartImage",
+    "createAccessModel",
+    "editAccessModel",
+    "deleteAccessModel",
+}
+
+
 @pytest.mark.parametrize("who", ["owner", "editor", "admin"])
 @pytest.mark.parametrize("name", list(MUTATIONS))
 def test_people_with_edit_rights_are_let_through(world, who, name):
     query, variables = MUTATIONS[name]
     r = run(world.users[who], query, **u(variables(world)))
-    assert not denied(r), (who, name, r.errors, r.data)
+    if name in PUBLISHER_ONLY and who != "admin":
+        assert denied(r), (who, name, r.errors, r.data)
+        assert untouched(world)
+    else:
+        assert not denied(r), (who, name, r.errors, r.data)
 
 
 @pytest.mark.parametrize(

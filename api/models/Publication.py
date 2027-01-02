@@ -5,6 +5,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils.text import slugify
 
+from api.models.keeps_publish_state import KeepsPublishState
 from api.utils.enums import DatasetLicense, PublicationBlockType, PublicationStatus
 from api.utils.file_paths import _publication_block_directory_path
 from api.utils.public_links import PUBLIC_ID_LENGTH, build_url_slug, save_with_public_id
@@ -16,7 +17,7 @@ if TYPE_CHECKING:
     from authorization.models import User
 
 
-class Publication(models.Model):
+class Publication(KeepsPublishState, models.Model):
     """A top-level Resource — a container for human-authored content.
 
     Peer to Dataset and AI Model: a UUID/slug entity owned by an organization or
